@@ -33,7 +33,7 @@ The only curated data left is the Hall of Fame (`src/data/legends.json` and `src
 
 | Source | Used for | Notes |
 |---|---|---|
-| FotMob (`www.fotmob.com/api/data/…`, `data.fotmob.com/stats/…`) | Almost everything | Unofficial, no key. Requests are paced and cached. |
+| FotMob (`www.fotmob.com/api/data/…`, `data.fotmob.com/stats/…`) | Almost everything | Unofficial, no account. Requests are signed with keys read from FotMob's web app (`src/data/fotmob-auth.js`), paced and cached. |
 | ESPN (`site.api.espn.com`) | Backup scores and tables | Only when FotMob fails. Mapping in `src/data/espn.js → SLUGS`. |
 | Wikidata (`query.wikidata.org`) | Historical careers | Club and national-team spells with apps and goals. |
 | Football Hub | Hall of Fame | Bundled; photos converted to WebP. |
@@ -47,6 +47,7 @@ src/store.js           settings.json: theme, follows, alerts, saved XIs
 src/alerts.js          match notifications for followed teams
 src/widget.js          the live widget window (bounds, pin, reopen on launch)
 src/data/http.js       requests: timeouts, retries, per-host pacing, gzip
+src/data/fotmob-auth.js  signs FotMob API requests; refreshes keys from fotmob.com
 src/data/cache.js      disk cache with lifetimes and offline fallback
 src/data/normalize.js  FotMob payloads → Touchline shapes (pure; tested)
 src/data/index.js      the data API: lifetimes, fallbacks, SCHEMA version

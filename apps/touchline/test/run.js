@@ -9,6 +9,7 @@ const assert = require('assert/strict');
 const N = require('../src/data/normalize');
 const { Cache } = require('../src/data/cache');
 const wiki = require('../src/data/wikidata');
+const auth = require('../src/data/fotmob-auth');
 
 const fx = (name) => JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', name))).toString());
 const tests = [];
@@ -150,6 +151,21 @@ test('cache: fresh hits, expiry, offline fallback marks stale', async () => {
   const z = await c2.get('t', () => 0, async () => 5);
   assert.equal(z.value, 5);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('fotmob signing: keys read from FotMob\'s web app, header in the format the API checks', () => {
+  const js = zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fixtures', 'fotmob-app-snippet.js.gz'))).toString();
+  const k = auth.extract(js);
+  assert.ok(k, 'keys found in the bundle');
+  assert.match(k.foo, /^production:[0-9a-f]{40}$/); assert.match(k.buildTime, /^\d{13}$/); assert.match(k.secret, /^[0-9a-f]{32,}$/);
+  const url = 'https://www.fotmob.com/api/data/leagues?id=47&ccode3=USA';
+  const x = JSON.parse(Buffer.from(auth.sign(url, k, 1700000000000), 'base64').toString());
+  assert.deepEqual(x.body, { url: '/api/data/leagues?id=47&ccode3=USA', code: 1700000000000, foo: k.foo, buildTime: k.buildTime });
+  const md5 = require('crypto').createHash('md5').update(JSON.stringify(x.body) + k.secret).digest('hex').toUpperCase();
+  assert.equal(x.signature, md5);
+  assert.deepEqual(auth.headersFor('https://data.fotmob.com/stats/47/x.json'), {});
+  assert.deepEqual(auth.headersFor('https://images.fotmob.com/a.png'), {});
+  assert.deepEqual(auth.scriptsIn('<script src="/_next/static/chunks/a.js"></script><script src="/_next/static/chunks/pages/_app-1.js"></script>')[0], '/_next/static/chunks/pages/_app-1.js');
 });
 
 test('legends: bundled Hall of Fame with photos and careers', () => {

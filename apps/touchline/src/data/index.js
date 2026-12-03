@@ -18,9 +18,9 @@ const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZon
 const SCHEMA = 2;
 let cache = null;
 let legendsData = null;
-const status = { fotmob: 'unknown', lastError: null, lastOk: null };
+const status = { fotmob: 'unknown', lastError: null, lastOk: null, get auth() { return require('./fotmob-auth').status(); } };
 
-function init(dir) { cache = new Cache(path.join(dir, 'cache', `data-v${SCHEMA}`)); cleanOld(dir); }
+function init(dir) { cache = new Cache(path.join(dir, 'cache', `data-v${SCHEMA}`)); cleanOld(dir); require('./fotmob-auth').init(dir); }
 
 function cleanOld(dir) {
   try { for (const n of fs.readdirSync(path.join(dir, 'cache'))) if (/^data(-v\d+)?$/.test(n) && n !== `data-v${SCHEMA}`) fs.rmSync(path.join(dir, 'cache', n), { recursive: true, force: true }); } catch {}

@@ -2,6 +2,7 @@
 // and transparent gzip (data.fotmob.com serves raw .gz bodies).
 'use strict';
 const zlib = require('zlib');
+const auth = require('./fotmob-auth');
 
 let netFetch = null;
 try { const { net } = require('electron'); if (net && typeof net.fetch === 'function') netFetch = (u, o) => net.fetch(u, o); } catch {}
@@ -30,12 +31,22 @@ async function getBuffer(url, { headers = {}, timeout = 20000, retries = 2 } = {
   if (/wikidata\.org/.test(url)) retries = Math.max(retries, 3);
   const host = new URL(url).host;
   let lastErr;
+  let reauthed = false;
   for (let attempt = 0; attempt <= retries; attempt++) {
     await pace(host);
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), timeout);
     try {
-      const res = await doFetch(url, { signal: ctl.signal, headers: { 'user-agent': UA, accept: 'application/json, text/plain, */*', 'accept-language': 'en-US,en;q=0.9', ...headers } });
+      const res = await doFetch(url, { signal: ctl.signal, headers: { 'user-agent': UA, accept: 'application/json, text/plain, */*', 'accept-language': 'en-US,en;q=0.9', ...headers, ...auth.headersFor(url) } });
+      if (res.status === 401 && auth.isApi(url)) {
+        // FotMob refused the signature: fix the keys or clock and try once more
+        if (!reauthed && await auth.onRejected(res)) { reauthed = true; attempt--; continue; }
+        throw new HttpError(`FotMob refused the request (${res.headers.get('x-mas-rejected') || '401'})`, 401);
+      }
+      if (res.status === 403 && auth.isApi(url)) {
+        const body = await res.json().catch(() => null);
+        throw new HttpError(body?.code && /TURNSTILE/.test(body.code) ? 'FotMob is asking for a browser check' : 'HTTP 403', 403);
+      }
       if (res.status === 404) throw new HttpError('Not found', 404);
       if (res.status === 429 || res.status === 503) {
         const wait = Math.min(15, Number(res.headers.get('retry-after')) || 3 + attempt * 3) * 1000;

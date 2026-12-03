@@ -53,7 +53,8 @@
       size();
       const st = await window.tl.data.status();
       const chip = UI.$('#fm-status', el);
-      if (chip) chip.textContent = st.fotmob === 'ok' ? `Connected · ${UI.ago(st.lastOk)}` : st.fotmob === 'down' ? 'Unreachable' : 'Not used yet';
+      if (chip) chip.textContent = st.fotmob === 'ok' ? `Connected · ${UI.ago(st.lastOk)}` : st.fotmob === 'down' ? (/refused|browser check/i.test(st.lastError || '') ? 'Refused by FotMob · using backup' : 'Unreachable') : 'Not used yet';
+      if (chip && st.lastError && st.fotmob === 'down') chip.title = st.lastError;
     }
   };
 })();
