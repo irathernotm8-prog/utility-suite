@@ -447,6 +447,7 @@ function cmdBuild(which, opts) {
   const results = [];
   for (const tKey of parseTargets(opts)) {
     for (const app of pickApps(which)) {
+      if (!onTarget(app, tKey)) { warn(`${app.name} isn't made for ${TARGETS[tKey].label}; skipped.`); continue; }
       const arch = archFor(app, tKey, opts);
       step(`Build ${app.name} for ${TARGETS[tKey].label} (${arch})`);
       const { stage, pkg, cross } = stageApp(app, tKey, arch);
@@ -510,6 +511,7 @@ function cmdSuite(opts) {
   for (const tKey of targets) {
     const built = [];
     for (const app of apps) {
+      if (!onTarget(app, tKey)) continue;
       const arch = archFor(app, tKey, opts);
       step(`${app.name} → ${TARGETS[tKey].label} (${arch})`);
       const { stage, pkg, cross } = stageApp(app, tKey, arch);
@@ -637,7 +639,7 @@ async function cmdHubSuite(opts) {
   log(bold(`\n${m.suiteName} ${version}`) + dim(`  —  Utility Hub + ${apps.map((a) => a.name).join(', ')}`));
 
   for (const tKey of targets) {
-    const built = apps.map((a) => buildDir(a, tKey, opts));
+    const built = apps.filter((a) => onTarget(a, tKey)).map((a) => buildDir(a, tKey, opts));
     const hub = buildDir(hubApp, tKey, opts);
 
     step(`Packaging ${m.suiteName} for ${TARGETS[tKey].label}`);
@@ -779,13 +781,316 @@ function toWire(cat, tKey) {
   return { ...rest, hubWin: hub };
 }
 
+// ───────────────────────── preflight: the checks before every publish ─────────────────────────
+// Any Mac with this folder can publish. Before it does, preflight makes sure it's building the latest
+// source, that no other computer is publishing right now, and that no version number gets reused for
+// different code. `./utility check` runs the same checks without changing anything.
+const LOCK_ASSET = 'publish-lock.json';
+const LOCK_STALE_MS = 3 * 60 * 60 * 1000; // a publish never takes this long; an older lock was left by a crash
+const me = () => ({ machine: os.hostname().replace(/\.local$/i, ''), user: os.userInfo().username });
+const platformsOf = (app) => (Array.isArray(app.platforms) && app.platforms.length ? app.platforms : ['mac', 'win', 'linux']);
+const onTarget = (app, tKey) => platformsOf(app).includes(tKey);
+const git = (args, o = {}) => run('git', args, { cwd: ROOT, quiet: true, allowFail: true, ...o });
+const out1 = (r) => (r.stdout || '').trim();
+const err1 = (r) => (r.stderr || r.stdout || '').trim().split('\n').filter(Boolean).pop() || '';
+
+// A fingerprint of an app's source: every file git knows about (or would, if it isn't ignored), minus the
+// suite excludes. Same files → same fingerprint on every Mac. Stored in the catalogs at publish so a
+// version number can never be published twice for different code.
+function sourcePrint(app) {
+  const dir = appDir(app);
+  if (!fs.existsSync(dir)) return null;
+  const ex = excludesFor(app);
+  let rels;
+  const r = fs.existsSync(path.join(ROOT, '.git')) && has('git') ? git(['ls-files', '-co', '--exclude-standard', '-z', '--', `apps/${app.id}`]) : null;
+  if (r && r.status === 0) rels = r.stdout.split('\0').filter(Boolean).map((f) => f.slice(`apps/${app.id}/`.length));
+  else rels = [...walk(dir, ex).keys()];
+  const h = crypto.createHash('sha256');
+  for (const rel of rels.filter((f) => f && !isExcluded(f, ex)).sort()) {
+    const abs = path.join(dir, rel);
+    let st; try { st = fs.statSync(abs); } catch { continue; } // deleted but not committed yet
+    if (!st.isFile()) continue;
+    h.update(rel).update('\0').update(hashFile(abs)).update('\n');
+  }
+  return h.digest('hex').slice(0, 16);
+}
+
+function gitState({ fetch = true } = {}) {
+  if (!fs.existsSync(path.join(ROOT, '.git')) || !has('git')) return { repo: false };
+  const s = { repo: true, fetched: true, fetchError: null };
+  if (fetch) { const r = git(['fetch', '--quiet', 'origin']); if (r.status !== 0) { s.fetched = false; s.fetchError = err1(r); } }
+  s.branch = out1(git(['rev-parse', '--abbrev-ref', 'HEAD']));
+  const up = git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+  s.upstream = up.status === 0 ? out1(up) : null;
+  s.ahead = 0; s.behind = 0; s.incoming = []; s.outgoing = [];
+  if (s.upstream) {
+    const [a, b] = out1(git(['rev-list', '--left-right', '--count', `HEAD...${s.upstream}`])).split(/\s+/).map(Number);
+    s.ahead = a || 0; s.behind = b || 0;
+    if (s.behind) s.incoming = out1(git(['log', '--format=%s', `HEAD..${s.upstream}`])).split('\n').filter(Boolean);
+    if (s.ahead) s.outgoing = out1(git(['log', '--format=%s', `${s.upstream}..HEAD`])).split('\n').filter(Boolean);
+  }
+  s.dirty = (git(['status', '--porcelain', '-uall']).stdout || '').split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^"|"$/g, ''));
+  s.head = out1(git(['rev-parse', '--short', 'HEAD']));
+  return s;
+}
+const dirtyByApp = (files) => {
+  const by = {};
+  for (const f of files) { const id = f.startsWith('apps/') ? f.split('/')[1] : '(package)'; (by[id] = by[id] || []).push(f); }
+  return by;
+};
+
+// Bring this Mac up to date with GitHub. Fast-forwards when it's only behind; when both sides have new
+// commits and nothing is uncommitted, replays this Mac's commits on top (stopping cleanly on a conflict).
+function syncSource({ quietOk = false } = {}) {
+  const s = gitState();
+  if (!s.repo) fail('This folder isn\'t a git repo, so it can\'t be checked against GitHub.');
+  if (!s.fetched) fail(`Couldn't reach GitHub to check for newer source (${s.fetchError}).`);
+  if (!s.upstream) fail(`Branch "${s.branch}" isn't linked to GitHub. Switch back with: git checkout main`);
+  if (!s.behind) { if (!quietOk) ok('Source is up to date with GitHub'); return s; }
+  if (!s.ahead) {
+    const r = git(['merge', '--ff-only', s.upstream]);
+    if (r.status !== 0) {
+      const files = `${r.stderr || ''}\n${r.stdout || ''}`.split('\n').filter((l) => /^\s+\S/.test(l) && !/^\s*(Please|Aborting)/.test(l)).map((l) => l.trim());
+      fail(`GitHub has ${s.behind} newer change${s.behind === 1 ? '' : 's'}, but ${files.length ? 'they touch files you\'ve edited here and not committed:\n    ' + files.join('\n    ') : 'they couldn\'t be pulled: ' + err1(r)}\n  Commit those edits (then Sync combines both), or undo them, then run ./utility sync.`);
+    }
+    ok(`Pulled ${s.behind} change${s.behind === 1 ? '' : 's'} from GitHub: ${s.incoming.slice(0, 3).join('; ')}${s.incoming.length > 3 ? '…' : ''}`);
+    return gitState({ fetch: false });
+  }
+  if (s.dirty.length) {
+    fail(`This Mac and GitHub both have new commits (${s.ahead} here, ${s.behind} on GitHub), and there are uncommitted edits.\n  Commit them first (git add -A && git commit -m "…"), then run ./utility sync.`);
+  }
+  const r = git(['rebase', s.upstream]);
+  if (r.status !== 0) {
+    const conflicts = out1(git(['diff', '--name-only', '--diff-filter=U'])).split('\n').filter(Boolean);
+    git(['rebase', '--abort']);
+    fail(`This Mac's commits and GitHub's both changed the same lines, so they can't be combined automatically.\n  Files: ${conflicts.join(', ') || '(see git status)'}\n  Nothing was changed. Merge by hand (git pull --rebase), or ask the Utility Package chat for help.`);
+  }
+  ok(`Combined ${s.ahead} commit${s.ahead === 1 ? '' : 's'} from this Mac with ${s.behind} from GitHub`);
+  return gitState({ fetch: false });
+}
+
+// ── the publish lock: one small file on the release, so two computers never publish at once ──
+async function readLock(cfg, local) {
+  if (local) return readJSON(path.join(local, LOCK_ASSET), null);
+  const r = gh(['release', 'download', RELEASE_TAG, '--repo', cfg.repo, '--pattern', LOCK_ASSET, '--output', '-'], { allowFail: true });
+  if (r.status !== 0) return null;
+  try { return JSON.parse(r.stdout); } catch { return null; }
+}
+function describeLock(lock) {
+  if (!lock) return null;
+  const age = Date.now() - Date.parse(lock.startedAt || 0);
+  const who = me();
+  return { ...lock, ageMin: Math.round(age / 60000), stale: !(age < LOCK_STALE_MS), mine: lock.machine === who.machine && lock.user === who.user };
+}
+async function writeLock(cfg, local, lock) {
+  if (local) { fs.mkdirSync(local, { recursive: true }); return writeJSON(path.join(local, LOCK_ASSET), lock); }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'utility-lock-'));
+  const f = path.join(dir, LOCK_ASSET);
+  writeJSON(f, lock);
+  try { gh(['release', 'upload', RELEASE_TAG, f, '--clobber', '--repo', cfg.repo]); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+async function clearLock(cfg, local) {
+  if (local) return fs.rmSync(path.join(local, LOCK_ASSET), { force: true });
+  gh(['release', 'delete-asset', RELEASE_TAG, LOCK_ASSET, '--repo', cfg.repo, '-y'], { allowFail: true });
+}
+async function acquireLock(cfg, local, apps) {
+  const held = describeLock(await readLock(cfg, local));
+  if (held && !held.mine && !held.stale) {
+    fail(`${held.machine} started publishing ${held.ageMin} min ago (${(held.apps || []).join(', ') || 'apps'}). Wait for it to finish.\n  If that publish crashed, clear it with: ./utility unlock`);
+  }
+  if (held && held.stale) warn(`Clearing a stale publish lock from ${held.machine} (${held.ageMin} min old).`);
+  const token = crypto.randomBytes(8).toString('hex');
+  await writeLock(cfg, local, { ...me(), token, apps, startedAt: new Date().toISOString(), head: out1(git(['rev-parse', '--short', 'HEAD'])) });
+  const check = await readLock(cfg, local);
+  if (!check || check.token !== token) fail(`Another computer (${check?.machine || 'unknown'}) took the publish lock at the same moment. Try again in a minute.`);
+  return token;
+}
+async function releaseLock(cfg, local, token) {
+  const cur = await readLock(cfg, local).catch(() => null);
+  if (cur && cur.token !== token) return; // someone cleared ours and took it; leave theirs alone
+  await clearLock(cfg, local);
+}
+async function cmdUnlock(opts) {
+  const cfg = feedConfig();
+  const local = opts.local ? path.resolve(String(opts.local).replace(/^~/, os.homedir())) : null;
+  if (!local) { if (!cfg) fail('Not connected to GitHub yet.'); needGh(); }
+  const held = describeLock(await readLock(cfg, local));
+  if (!held) return ok('Nobody is publishing; there was no lock to clear.');
+  await clearLock(cfg, local);
+  ok(`Cleared the publish lock from ${held.machine} (${held.ageMin} min old).`);
+}
+
+// What would publishing do to each app, and is any of it unsafe?
+//   new / ready     will publish (never published, or version went up)
+//   current         nothing to do
+//   unbumped        source changed since that version was published, but the version didn't go up
+//   behind          GitHub has a newer version than this Mac's source (pull first)
+//   clash           this version is already published for the other OS from different source
+function appVersionReport(m, cats, targets) {
+  const notes = fs.existsSync(P.changelog) ? fs.readFileSync(P.changelog, 'utf8') : '';
+  return m.apps.map((app) => {
+    const v = pkgOf(appDir(app))?.version || null;
+    const print = v ? sourcePrint(app) : null;
+    const pubs = {};
+    for (const t of new Set(['mac', 'win', ...targets])) {
+      if (!onTarget(app, t) || !cats[t]) continue;
+      const e = isHub(app) ? cats[t].hub : (cats[t].apps || []).find((a) => a.id === app.id);
+      pubs[t] = e ? { version: e.version, source: e.source || null } : null;
+    }
+    const row = { id: app.id, name: app.name, version: v, platforms: platformsOf(app).filter((t) => t !== 'linux' || targets.includes('linux')), published: pubs, source: print, state: 'current', detail: '', ship: [] };
+    if (!v) return { ...row, state: 'missing', detail: `apps/${app.id} has no package.json` };
+    const problems = [];
+    for (const t of targets) {
+      if (!onTarget(app, t) || !(t in pubs)) continue;
+      const p = pubs[t];
+      if (!p) { row.ship.push(t); continue; }
+      const cmp = compareVersions(v, p.version);
+      if (cmp > 0) row.ship.push(t);
+      else if (cmp < 0) problems.push(['behind', `${OS_LABEL[t]} already has ${p.version}, newer than this Mac's ${v}. Pull from GitHub first.`]);
+      else if (p.source && print && p.source !== print) problems.push(['unbumped', `changed since ${v} was published, but the version didn't go up`]);
+    }
+    for (const t of row.ship) { // about to publish v for t: is v already out for another OS with different code?
+      for (const o of Object.keys(pubs)) {
+        const p = pubs[o];
+        if (o === t || !p || compareVersions(v, p.version) !== 0) continue;
+        if (p.source && print && p.source !== print) problems.push(['clash', `${v} is already published for ${OS_LABEL[o]} from different source. Bump to a new version so both match.`]);
+      }
+    }
+    const rank = ['behind', 'clash', 'unbumped'];
+    problems.sort((a, b) => rank.indexOf(a[0]) - rank.indexOf(b[0]));
+    if (problems.length) { row.state = problems[0][0]; row.detail = [...new Set(problems.map((p) => p[1]))].join(' '); }
+    else if (row.ship.length) {
+      row.state = Object.values(pubs).some(Boolean) ? 'ready' : 'new';
+      row.detail = `${row.ship.map((t) => OS_LABEL[t]).join(' + ')}: ${row.ship.map((t) => pubs[t]?.version || 'new').filter((x, i, a) => a.indexOf(x) === i).join('/')} → ${v}`;
+    }
+    row.noted = notes.includes(`**${app.name} ${v}**`);
+    if (row.ship.length && !row.noted) row.warnNote = true;
+    return row;
+  });
+}
+
+// Every check, as data: the CLI prints it, Utility Publisher-style front ends read --json.
+async function runChecks(opts = {}) {
+  const m = manifest();
+  const cfg = feedConfig();
+  const local = opts.local ? path.resolve(String(opts.local).replace(/^~/, os.homedir())) : null;
+  const targets = opts.targets || (opts.linux ? ['linux'] : ['mac', 'win']);
+  const items = [];
+  const add = (id, label, state, detail = '', fix = '') => items.push({ id, label, state, detail, fix });
+
+  // tools
+  const nodeMajor = parseInt(process.versions.node, 10);
+  add('node', 'Node.js', nodeMajor >= 20 ? 'ok' : 'fail', `version ${process.versions.node}`, nodeMajor >= 20 ? '' : 'Install Node 20 or newer from nodejs.org');
+  add('npm', 'npm', has('npm') ? 'ok' : 'fail', '', has('npm') ? '' : 'Comes with Node.js from nodejs.org');
+  add('git', 'git', has('git') ? 'ok' : 'fail', '', has('git') ? '' : 'Run: xcode-select --install');
+  if (!local) {
+    const ghOk = hasGh() && gh(['auth', 'status'], { allowFail: true }).status === 0;
+    add('gh', 'GitHub sign-in', ghOk ? 'ok' : 'fail', ghOk ? (out1(gh(['api', 'user', '-q', '.login'], { allowFail: true })) || 'signed in') : (hasGh() ? 'not signed in' : 'GitHub CLI not set up'), ghOk ? '' : 'Double-click "Set Up GitHub.command" in the Utility Package folder');
+    add('repo', 'Publishing to', cfg ? 'ok' : 'fail', cfg ? `github.com/${cfg.repo}` : 'not connected', cfg ? '' : 'Run: ./utility github <repo-name>');
+  }
+  if (targets.includes('mac') && HOST !== 'darwin') add('host', 'Mac builds', 'fail', 'Mac apps can only be built on a Mac');
+
+  // source vs GitHub
+  const g = gitState({ fetch: opts.fetch !== false });
+  if (!g.repo) add('sync', 'Source', 'fail', 'This folder isn\'t a git repo', 'Clone it from GitHub instead');
+  else if (!g.fetched) add('sync', 'Source', 'fail', `Couldn't reach GitHub: ${g.fetchError}`, 'Check the connection and try again');
+  else if (!g.upstream) add('sync', 'Source', 'fail', `On branch "${g.branch}", which isn't linked to GitHub`, 'git checkout main');
+  else if (g.ahead && g.behind) add('sync', 'Source', g.dirty.length ? 'fail' : 'warn', `This Mac has ${g.ahead} commit${g.ahead === 1 ? '' : 's'} GitHub doesn't, and GitHub has ${g.behind} this Mac doesn't`, g.dirty.length ? 'Commit your edits, then Sync' : 'Sync combines them (publishing does it for you)');
+  else if (g.behind) add('sync', 'Source', 'warn', `GitHub has ${g.behind} newer change${g.behind === 1 ? '' : 's'}: ${g.incoming.slice(0, 2).join('; ')}`, 'Sync pulls them (publishing does it for you)');
+  else add('sync', 'Source', 'ok', g.ahead ? `Up to date, plus ${g.ahead} commit${g.ahead === 1 ? '' : 's'} here that publishing will push` : `Up to date with GitHub (${g.head})`);
+  if (g.repo && g.branch && g.branch !== 'main' && g.upstream) add('branch', 'Branch', 'warn', `On "${g.branch}", not main`, 'Publishing from a side branch is allowed, but main is what the other Macs build');
+  if (g.repo) {
+    const by = dirtyByApp(g.dirty);
+    const ids = Object.keys(by);
+    add('unsaved', 'Uncommitted edits', ids.length ? 'info' : 'ok', ids.length ? ids.map((id) => `${id} (${by[id].length})`).join(', ') : 'none', ids.length ? 'Publishing commits and pushes them' : '');
+  }
+
+  // published catalogs, the lock, versions
+  const cats = {};
+  let lock = null;
+  if (cfg || local) {
+    for (const t of new Set(['mac', 'win', ...targets])) {
+      try { cats[t] = (await loadPublishedCatalog(t, cfg, local)) || { apps: [] }; }
+      catch (e) { add(`catalog-${t}`, `${OS_LABEL[t]} catalog`, 'fail', e.message); }
+    }
+    if (local || items.find((i) => i.id === 'gh')?.state === 'ok') {
+      lock = describeLock(await readLock(cfg, local));
+      if (!lock) add('lock', 'Publish lock', 'ok', 'Nobody else is publishing');
+      else if (lock.mine) add('lock', 'Publish lock', 'warn', `Left by an earlier publish from this Mac (${lock.ageMin} min ago)`, 'Publishing replaces it');
+      else if (lock.stale) add('lock', 'Publish lock', 'warn', `Stale lock from ${lock.machine} (${lock.ageMin} min ago)`, 'Publishing clears it');
+      else add('lock', 'Publish lock', 'fail', `${lock.machine} is publishing right now (started ${lock.ageMin} min ago: ${(lock.apps || []).join(', ')})`, 'Wait for it to finish, or ./utility unlock if it crashed');
+    }
+  }
+  const apps = appVersionReport(m, cats, targets);
+  const picked = opts.apps ? pickApps(opts.apps).map((a) => a.id) : null;
+  const scope = (a) => !picked || picked.includes(a.id);
+  // an app is "behind" only because this Mac hasn't pulled yet → syncing fixes it, so it's a warning then
+  const sev = { behind: g.behind ? 'warn' : 'fail', clash: 'fail', unbumped: 'warn', missing: 'warn' };
+  for (const a of apps.filter(scope)) if (sev[a.state]) add(`app-${a.id}`, a.name, sev[a.state], a.detail, a.state === 'behind' ? 'Sync pulls the newer source' : a.state === 'clash' || a.state === 'unbumped' ? 'Bump the version' : '');
+  for (const a of apps.filter((x) => scope(x) && x.warnNote && !sev[x.state])) add(`note-${a.id}`, a.name, 'warn', `No "What's new" note for ${a.version}`, `./utility note ${a.id} "what changed"`);
+
+  const ready = apps.filter((a) => scope(a) && (a.state === 'ready' || a.state === 'new'));
+  const blockers = items.filter((i) => i.state === 'fail');
+  return { ok: !blockers.length, at: new Date().toISOString(), machine: me().machine, root: ROOT, repo: cfg?.repo || null, targets, git: g, lock, items, apps, ready: ready.map((a) => a.id), blockers: blockers.map((b) => b.id) };
+}
+
+function printChecks(r) {
+  const icon = { ok: green('✓'), info: cyan('•'), warn: yellow('!'), fail: red('✗') };
+  step('Checks');
+  for (const i of r.items) log(`  ${icon[i.state]} ${bold(i.label)}${i.detail ? `  ${i.detail}` : ''}${i.fix && i.state !== 'ok' ? dim(`  → ${i.fix}`) : ''}`);
+  const rows = r.apps.filter((a) => a.state !== 'current');
+  if (rows.length) {
+    step('Apps');
+    const color = { ready: green, new: green, unbumped: yellow, behind: red, clash: red, missing: yellow };
+    for (const a of rows) log(`  ${(color[a.state] || dim)(a.state.padEnd(9))} ${a.name} ${a.version || ''}${a.detail ? dim(`  ${a.detail}`) : ''}`);
+  }
+  log(r.ok ? green(`\n  Ready to publish${r.ready.length ? `: ${r.ready.join(', ')}` : ' (nothing has a new version yet)'}`) : red(`\n  Not safe to publish yet (${r.blockers.length} problem${r.blockers.length === 1 ? '' : 's'} above).`));
+}
+
+async function cmdCheck(opts) {
+  const r = await runChecks(opts);
+  if (opts.json) { process.stdout.write(JSON.stringify(r, null, 2) + '\n'); return; }
+  printChecks(r);
+  if (!r.ok) process.exitCode = 1;
+}
+
+function cmdSync() {
+  step('Syncing with GitHub');
+  syncSource();
+}
+
+// publish = preflight → lock → build and upload → push → unlock
 async function cmdPublish(opts) {
+  const cfg = feedConfig();
+  const local = opts.local ? path.resolve(String(opts.local).replace(/^~/, os.homedir())) : null;
+  if (!local && !cfg) fail('Not connected to GitHub yet. Run: ./utility github <repo-name>');
+  if (!local) needGh();
+  const targets = opts.mac || opts.win || opts.linux || opts.all ? parseTargets(opts) : HOST === 'darwin' ? ['mac', 'win'] : parseTargets({});
+  if (!opts['skip-checks']) {
+    step('Checking before publishing');
+    if (fs.existsSync(path.join(ROOT, '.git')) && !opts['dry-run']) syncSource();
+    const r = await runChecks({ ...opts, targets, fetch: false });
+    for (const i of r.items.filter((x) => x.state === 'fail' || x.state === 'warn')) (i.state === 'fail' ? (s) => log(`  ${red('✗')} ${s}`) : warn)(`${i.label}: ${i.detail}${i.fix ? dim(`  → ${i.fix}`) : ''}`);
+    if (!r.ok) fail(`Publishing stopped before building anything: ${r.blockers.length} problem${r.blockers.length === 1 ? '' : 's'} above.`);
+    ok('All checks passed');
+  }
+  if (opts['dry-run']) return publishBuildAndUpload(opts, targets);
+  const picked = (opts.apps ? pickApps(opts.apps) : manifest().apps).map((a) => a.id);
+  const token = await acquireLock(cfg, local, picked.length > 6 ? ['several apps'] : picked);
+  try {
+    await publishBuildAndUpload(opts, targets);
+  } finally {
+    await releaseLock(cfg, local, token);
+  }
+}
+
+async function publishBuildAndUpload(opts, targetsIn) {
   const m = manifest();
   const local = opts.local ? path.resolve(String(opts.local).replace(/^~/, os.homedir())) : null; // publish into a folder instead (testing, or a shared drive)
   const cfg = feedConfig();
   if (!local && !cfg) fail('Not connected to GitHub yet. Run: ./utility github <repo-name>');
   if (!local) needGh();
-  const targets = opts.mac || opts.win || opts.linux || opts.all ? parseTargets(opts) : HOST === 'darwin' ? ['mac', 'win'] : parseTargets({});
+  const targets = targetsIn || (opts.mac || opts.win || opts.linux || opts.all ? parseTargets(opts) : HOST === 'darwin' ? ['mac', 'win'] : parseTargets({}));
   const pick = opts.apps ? pickApps(opts.apps) : m.apps;
   const out = path.join(P.build, 'publish');
   const scratch = path.join(P.build, 'publish-scratch');
@@ -798,6 +1103,7 @@ async function cmdPublish(opts) {
     const cat = current && current.apps ? current : { format: 1, apps: [] };
     const published = (app) => (isHub(app) ? cat.hub?.version : cat.apps.find((a) => a.id === app.id)?.version);
     const todo = pick.filter((app) => {
+      if (!onTarget(app, tKey)) return false; // e.g. a Mac-only app
       const v = pkgOf(appDir(app))?.version;
       if (!v) { warn(`${app.name}: apps/${app.id} has no package.json; skipped`); return false; }
       return opts.force || !published(app) || compareVersions(v, published(app)) > 0;
@@ -814,7 +1120,7 @@ async function cmdPublish(opts) {
         files.push(path.join(out, e.file));
         if (fs.existsSync(path.join(out, `${app.id}.png`))) files.push(path.join(out, `${app.id}.png`));
         if (isHub(app)) {
-          cat.hub = { version: e.version, file: e.file, sha256: e.sha256, size: e.size, ...(e.bundle ? { bundle: e.bundle } : { folder: e.folder, exe: e.exe }) };
+          cat.hub = { version: e.version, file: e.file, sha256: e.sha256, size: e.size, ...(e.source ? { source: e.source } : {}), ...(e.bundle ? { bundle: e.bundle } : { folder: e.folder, exe: e.exe }) };
           files.push(path.join(out, `Utility-Hub-Setup-${tKey === 'win' ? 'windows' : tKey}.zip`));
         } else {
           cat.apps = [...cat.apps.filter((a) => a.id !== e.id), e].sort((x, y) => x.name.localeCompare(y.name));
@@ -826,6 +1132,7 @@ async function cmdPublish(opts) {
       try {
         b = buildDir(app, tKey, opts);
         e = await packageEntry(b, tKey, out, scratch, { iconPrefix: '' });
+        e.source = sourcePrint(app); // lets every Mac tell whether this version's code changed
       } catch (err) {
         failed.push(`${app.name} (${OS_LABEL[tKey]}): ${String(err.message || err).split('\n')[0]}`);
         warn(`${app.name} didn't build for ${OS_LABEL[tKey]}; skipping it this time.`);
@@ -834,7 +1141,7 @@ async function cmdPublish(opts) {
       files.push(path.join(out, e.file));
       if (e.icon) files.push(path.join(out, e.icon));
       if (isHub(app)) {
-        cat.hub = { version: e.version, file: e.file, sha256: e.sha256, size: e.size, ...(e.bundle ? { bundle: e.bundle } : { folder: e.folder, exe: e.exe }) };
+        cat.hub = { version: e.version, file: e.file, sha256: e.sha256, size: e.size, ...(e.source ? { source: e.source } : {}), ...(e.bundle ? { bundle: e.bundle } : { folder: e.folder, exe: e.exe }) };
         files.push(makeHubSetup(b, tKey, out, scratch, e));
       } else {
         cat.apps = [...cat.apps.filter((a) => a.id !== e.id), e].sort((x, y) => x.name.localeCompare(y.name));
@@ -887,11 +1194,16 @@ async function cmdPublish(opts) {
   if (!local && !failed.length) fs.rmSync(out, { recursive: true, force: true }); // it's all on GitHub now
   if (failed.length) { log(red('\n  Not published (fix and run publish again):')); failed.forEach((f) => log(red(`    ${f}`))); }
 
-  if (!local && fs.existsSync(path.join(ROOT, '.git'))) {
+  if ((!local || opts.push) && fs.existsSync(path.join(ROOT, '.git'))) { // --local tests can add --push
     step('Pushing the source');
     run('git', ['add', '-A'], { cwd: ROOT, quiet: true });
     run('git', ['commit', '-q', '-m', `Publish: ${[...new Set(shipped.map((x) => x.replace(/ \(.*\)$/, '')))].join(', ')}`], { cwd: ROOT, quiet: true, allowFail: true });
-    run('git', ['push'], { cwd: ROOT, allowFail: true });
+    let r = run('git', ['push'], { cwd: ROOT, quiet: true, allowFail: true });
+    if (r.status !== 0 && git(['pull', '--rebase', '--autostash']).status === 0) r = run('git', ['push'], { cwd: ROOT, quiet: true, allowFail: true });
+    if (r.status !== 0) {
+      fail(`The updates are live, but the source didn't reach GitHub (${err1(r)}).\n  Run ./utility sync and then git push, or other Macs will build from older source.`);
+    }
+    ok('Source pushed to GitHub');
   }
   log(dim(`\n  Every Utility Hub that checks for updates now sees ${shipped.length === 1 ? 'it' : 'these'}.`));
 }
@@ -1186,6 +1498,10 @@ ${bold('Utility Package')} — one home for every app project
   ${cyan('./utility publish')}                  build every app whose version went up (Mac + Windows) and post it to GitHub;
                                      every Utility Hub sees the update
         --apps ro3,datum  --dry-run  --force   --local <folder> (post to a folder instead)
+                                     checks first: pulls newer source, takes the publish lock, refuses clashes
+  ${cyan('./utility check')}                    the checks publish runs, without changing anything (--json for apps)
+  ${cyan('./utility sync')}                     bring this computer's source up to date with GitHub
+  ${cyan('./utility unlock')}                   clear the publish lock left by a publish that crashed
   ${cyan('./utility github <repo-name>')}       one-time: create the GitHub repo (public; --private) and push the source
   ${cyan('./utility suite')}                    build Utility Hub + every app into ONE download per OS (offline / USB)
         --mac  --win  --all          choose platforms (Windows can be built from a Mac)
@@ -1217,6 +1533,9 @@ async function main() {
     case 'note': return cmdNote(arg, pos.slice(2).join(' ') || opts.text);
     case 'github': return cmdGithub(arg, opts);
     case 'publish': return cmdPublish(opts);
+    case 'check': return cmdCheck(opts);
+    case 'sync': return cmdSync();
+    case 'unlock': return cmdUnlock(opts);
     case 'doctor': return cmdDoctor();
     case 'menu': return cmdMenu();
     case undefined: case 'help': case '--help': case '-h': return log(HELP);

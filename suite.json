@@ -313,6 +313,16 @@
       "exclude": [
         "test/e2e/out"
       ]
+    },
+    {
+      "id": "slipway",
+      "name": "Slipway",
+      "description": "Publish Utility Suite updates from any Mac, with checks so two Macs never clash",
+      "macArch": "arm64",
+      "platforms": [
+        "mac"
+      ],
+      "exclude": []
     }
   ],
   "updates": {

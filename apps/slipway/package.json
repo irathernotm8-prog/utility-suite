@@ -1,0 +1,26 @@
+{
+  "name": "slipway",
+  "productName": "Slipway",
+  "version": "0.1.0",
+  "description": "Publish Utility Suite updates from any Mac: checks first, so two Macs never clash",
+  "main": "src/main.js",
+  "author": "Bilal",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run.js"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.bilal.slipway",
+    "productName": "Slipway",
+    "copyright": "Personal use",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "build/icon.png", "package.json"],
+    "mac": { "target": ["dir"], "icon": "build/icon.png", "category": "public.app-category.developer-tools", "identity": null, "darkModeSupport": true }
+  }
+}

@@ -9,7 +9,7 @@
 3. `./utility note <id> "what changed"`. This becomes "What's new" in Utility Hub.
 4. `./utility publish` builds the changed apps for Mac and Windows, posts them to GitHub and pushes the source.
 5. Every computer's Utility Hub sees the update online (on launch, every 15 minutes, or **Check for updates**) and installs just that app.
-6. Pull before starting work, so you build on the latest source. (`./utility suite` still makes offline downloads for USB/AirDrop.)
+6. Pull before starting work, so you build on the latest source (`./utility sync`, or open Slipway). `publish` also pulls and checks first, takes a publish lock so two Macs never publish at once, and refuses to reuse a version number for different code. (`./utility suite` still makes offline downloads for USB/AirDrop.)
 
 ## Rules for every app
 
@@ -52,6 +52,7 @@
 | Slate | `apps/slate` | `docs/handoffs/Slate.md` |
 | Trace | `apps/trace` | `docs/handoffs/Trace.md` |
 | Vitals | `apps/vitals` | `docs/handoffs/Vitals.md` (native module: optional `macos-temperature-sensor`, Mac arm64 only; Windows cross-builds skip it) |
+| Slipway | `apps/slipway` | `docs/handoffs/Slipway.md` (Mac only; its checks live in `tools/utility.mjs`) |
 | Utility Hub | `apps/hub` | maintained in the Utility Package chat (`cd apps/hub && npm test`) |
 
 Old project folders were moved to `~/Downloads/Old app folders (safe to delete)`. `./utility port <id> --from-old` pulls any late edits from there until that folder is trashed.

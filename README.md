@@ -37,6 +37,7 @@ The one home for every app Bilal has built: the source code, the tool that build
 | **Touchline** | Football scores, tables, match stats, squads and player histories for every league and season | `apps/touchline` |
 | **Vantage** | The suite's browser: up to four pages on one screen, built-in ad blocking and VPN (Cloudflare WARP, WireGuard, proxy), multi-connection downloads, the password vault with autofill and 2FA codes, and the Library, Player and Reader (moved from Relay) | `apps/vantage` |
 | **Waypoint** | Travel planning and booking: search and book flights and hotels, trips with interactive day timelines, bookings, documents, budgets and research, all offline; to your phone by QR code, to another computer with Beam | `apps/waypoint` |
+| **Slipway** | Publishes updates from any Mac: what's ready, version bumps, "What's new" notes, the safety checks and a live publish log (Mac only) | `apps/slipway` |
 | **Utility Hub** | Installs, updates and removes the apps on each computer | `apps/hub` |
 
 ## How it works
@@ -94,7 +95,10 @@ Some apps keep data in fixed places. It is never part of the package or the repo
 |---|---|
 | `./utility status` | Each app's version vs the last suite, and what's ready to ship |
 | `./utility note <app> "…"` | Record what changed in the app's current version |
-| `./utility publish [--apps a,b] [--dry-run]` | Build every app whose version went up (Mac + Windows), post it to GitHub, push the source |
+| `./utility publish [--apps a,b] [--dry-run]` | Check first (pull newer source, take the publish lock, refuse version clashes), then build every app whose version went up (Mac + Windows), post it to GitHub, push the source |
+| `./utility check [--json]` | The checks publish runs, without changing anything |
+| `./utility sync` | Bring this computer's source up to date with GitHub |
+| `./utility unlock` | Clear the publish lock left by a publish that crashed |
 | `./utility github <repo-name> [--private]` | One-time: create the GitHub repo, push the source, point the hub at it |
 | `./utility suite [--mac] [--win] [--all] [--apps a,b]` | Build Utility Hub + the apps into one download per OS (`--classic`: the older Install All bundle) |
 | `./utility build <app\|all> [--mac] [--win] [--arch …]` | One app's own installers, e.g. for a friend |
@@ -153,6 +157,19 @@ The release page has two permanent links: `Utility-Hub-Setup-mac.zip` and `Utili
 **Apps published from their own repo (Game Hub)**
 
 Game Hub is built and published from BilooPC to its own repo (`irathernotm8-prog/game-hub`, release `packages`), exactly as before. `suite.json` lists it under `"external"`, and each publish copies that list (and the icon in `assets/external/`) into the catalogs. Every Utility Hub then reads Game Hub's own `catalog.json` directly, so a new Game Hub version shows up as an update as soon as it's published there, without publishing anything here. On Windows the hub installs it where Game Hub expects to live (`C:\Game Hub\App`, or `%LOCALAPPDATA%\Game Hub\App`), so Game Hub keeps updating itself and its games; removing it from the hub removes only the app, never the games or saves.
+
+## Publishing from more than one Mac
+
+Any Mac with the Utility Package folder (and GitHub sign-in) can publish, so the MacBook Air isn't the only way to ship. The easiest way is **Slipway**: install it from Utility Hub on the other Mac, and on first launch it finds the folder or downloads it from GitHub. Every publish, from Slipway or the Terminal, runs the same checks first:
+
+- **Newest source:** it pulls GitHub's changes before building. If this Mac and GitHub both changed the same lines, it stops and changes nothing.
+- **One publisher at a time:** a small `publish-lock.json` on the release says which Mac is publishing. Another Mac waits; a lock over 3 hours old is treated as left by a crash (`./utility unlock` clears one sooner).
+- **No version reused:** each published app records a fingerprint of its source. A version already published from different code is refused (bump it), and an app changed without a version bump gets a warning.
+- **Push or say so:** if the source can't be pushed after uploading, publish says so instead of carrying on quietly.
+
+When a Mac comes back after a while, open Slipway (or run `./utility sync`) before editing anything.
+
+An app can be limited to some platforms with `"platforms": ["mac"]` in `suite.json` (Slipway is Mac only).
 
 ## Platform notes
 

@@ -1,0 +1,25 @@
+const { contextBridge, ipcRenderer } = require('electron');
+const on = (ch) => (fn) => { const h = (_e, ...a) => fn(...a); ipcRenderer.on(ch, h); return () => ipcRenderer.removeListener(ch, h); };
+contextBridge.exposeInMainWorld('slipway', {
+  state: () => ipcRenderer.invoke('state:get'),
+  chooseRoot: () => ipcRenderer.invoke('root:choose'),
+  clone: (dest) => ipcRenderer.invoke('repo:clone', dest),
+  check: () => ipcRenderer.invoke('check:run'),
+  sync: () => ipcRenderer.invoke('sync:run'),
+  publish: (apps) => ipcRenderer.invoke('publish:run', apps),
+  dryRun: (apps) => ipcRenderer.invoke('publish:dry', apps),
+  clearLock: () => ipcRenderer.invoke('lock:clear'),
+  cancel: () => ipcRenderer.invoke('task:cancel'),
+  bump: (id, current, part) => ipcRenderer.invoke('app:bump', id, current, part),
+  setVersion: (id, v) => ipcRenderer.invoke('app:setVersion', id, v),
+  note: (id, text) => ipcRenderer.invoke('app:note', id, text),
+  notes: (name) => ipcRenderer.invoke('app:notes', name),
+  changes: (id) => ipcRenderer.invoke('app:changes', id),
+  commit: (msg) => ipcRenderer.invoke('git:commit', msg),
+  history: () => ipcRenderer.invoke('history:get'),
+  githubSetup: () => ipcRenderer.invoke('open:githubSetup'),
+  openPath: (rel) => ipcRenderer.invoke('open:path', rel),
+  openRelease: (r) => ipcRenderer.invoke('open:release', r),
+  openCommit: (r, h) => ipcRenderer.invoke('open:commit', r, h),
+  onLine: on('task:line'), onTaskStart: on('task:start'), onTaskEnd: on('task:end'), onFocus: on('window:focus'),
+});
