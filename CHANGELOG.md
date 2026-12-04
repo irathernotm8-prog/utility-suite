@@ -2,6 +2,7 @@
 
 What changed in each app, newest first. Lines with a note after the dash show up as "What's new" in Utility Hub.
 
+- 2026-12-04 10:25 — **Lumen 0.8.1** — Fix: Claude and ChatGPT showed as not installed when they were. Lumen now finds Codex inside the ChatGPT app (using your ChatGPT sign-in) and Claude Code wherever it lives, says where it found it, and shows the real problem (for example, not signed in) with the fix. New optional 'Where it is' path in Settings → AI.
 - 2026-12-04 16:05 — **Lumen 0.8.0** — Inbox: your Page's Messenger and Instagram messages in one place, with AI reply drafts from your own Reply notes. Nothing is ever sent until you press Approve & send and confirm. Shows each conversation's reply window (24 hours, then 7 days with Meta's Human Agent tag), flags questions the AI can't answer, saves drafts as you type, and logs every reply sent. Needs messaging permissions on the posting token (Guide → Inbox).
 - 2026-12-03 20:35 — **Slipway 0.1.0** — First release: publish from any Mac with checks before every publish (newest source, one publisher at a time, no reused versions)
 - 2026-12-02 22:39 — **Touchline 0.2.2** — Fix: FotMob now requires signed requests; keys are read from fotmob.com and refresh automatically

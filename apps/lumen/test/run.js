@@ -163,8 +163,8 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
     assert.strictEqual(seen.cmd, 'claude'); assert.ok(seen.args.includes('-p') && seen.args.join(' ').includes('--disallowedTools Bash,Edit,Write')); assert.ok(seen.input.includes('DATA (JSON)') && seen.input.includes('why?'));
     const codexRun = async (cmd, args, input) => { const out = args[args.indexOf('--output-last-message') + 1]; require('fs').writeFileSync(out, 'Leads are flat.'); assert.ok(args.includes('read-only') && args[args.length - 1] === '-'); return { code: 0, stdout: 'noise', stderr: '' }; };
     assert.strictEqual(await ai.ask({ provider: 'codex-cli', question: 'q', summary, workspace: 'W' }, null, { run: codexRun }), 'Leads are flat.');
-    await assert.rejects(ai.ask({ provider: 'claude-cli', question: 'q', summary, workspace: 'W' }, null, { run: async () => ({ code: 1, stdout: '', stderr: 'Please log in' }) }), /isn't signed in/);
-    await assert.rejects(ai.ask({ provider: 'codex-cli', question: 'q', summary, workspace: 'W' }, null, { run: async () => ({ code: 127, stdout: '', stderr: 'codex: command not found' }) }), /isn't installed/);
+    await assert.rejects(ai.ask({ provider: 'claude-cli', question: 'q', summary, workspace: 'W' }, null, { run: async () => ({ code: 1, stdout: '', stderr: 'Please log in' }) }), /isn’t signed in/);
+    await assert.rejects(ai.ask({ provider: 'codex-cli', question: 'q', summary, workspace: 'W' }, null, { run: async () => ({ code: 127, stdout: '', stderr: 'codex: command not found' }) }), /Couldn’t find Codex/);
     assert.deepStrictEqual(await ai.detect('claude-cli', { run: async () => ({ code: 0, stdout: '2.1.0\n', stderr: '' }) }), { installed: true, version: '2.1.0' });
     const real = await ai.runCli('cat', [], 'hello via shell'); assert.strictEqual(real.stdout, 'hello via shell');
     const withAnalytics = ai.compact({ ...summary, analytics: { ga4: { totals: { sessions: { now: 1, previous: 2 } } } } }); assert.ok(withAnalytics.analytics.ga4);
@@ -514,6 +514,33 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
     S.logInboxSend(ws, { conv_id: 'c1', platform: 'messenger', text: 'Hi', tag: 'HUMAN_AGENT', message_id: 'm' }); S.logInboxSend(ws, { conv_id: 'c1', platform: 'messenger', text: 'x', ok: false, error: 'nope' });
     assert.deepStrictEqual(S.inboxSent(ws).map((r) => [r.text, r.ok]), [['x', false], ['Hi', true]]);
     S.saveInboxDraft(ws, 'c2', 'keep?'); S.removeWorkspace(ws); assert.strictEqual(S.inboxSent(ws).length, 0); assert.deepStrictEqual(S.inboxDrafts(ws), {});
+  });
+
+  await t('AI CLIs: found inside the ChatGPT / Claude apps, Settings path wins, real errors are reported', async () => {
+    const os = require('os'), fs = require('fs'), path = require('path');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lumen-home-')), oldHome = process.env.HOME, oldPath = process.env.PATH;
+    process.env.HOME = tmp; process.env.PATH = '/usr/bin:/bin'; ai._test.setTerminalPath('');
+    try {
+      const mk = (p) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, '#!/bin/sh\necho "$0 $*"\n'); fs.chmodSync(p, 0o755); return p; };
+      const realApp = fs.existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex') || fs.existsSync('/Applications/Codex.app/Contents/Resources/codex-cli/bin/codex');
+      if (!realApp) assert.strictEqual(await ai.resolveCli('codex-cli'), null);
+      if (!realApp) await assert.rejects(ai.ask({ provider: 'codex-cli', question: 'q', summary: { from: '', to: '', span: 0, current: {}, previous: {}, campaigns: [], series: [] }, workspace: 'W' }), /Couldn’t find Codex/);
+      const cx = mk(path.join(tmp, 'Applications', 'ChatGPT.app', 'Contents', 'Resources', 'codex-cli', 'bin', 'codex'));
+      if (!realApp) assert.deepStrictEqual(await ai.resolveCli('codex-cli'), { path: cx, source: 'the ChatGPT app' });
+      const base = path.join(tmp, 'Library', 'Application Support', 'Claude', 'claude-code');
+      mk(path.join(base, '2.1.9', 'aaa', 'claude.app', 'Contents', 'MacOS', 'claude'));
+      const newest = mk(path.join(base, '2.1.334', 'bbb', 'claude.app', 'Contents', 'MacOS', 'claude'));
+      assert.deepStrictEqual(await ai.resolveCli('claude-cli'), { path: newest, source: 'the Claude app' });
+      const own = mk(path.join(tmp, '.local', 'bin', 'claude'));
+      assert.strictEqual((await ai.resolveCli('claude-cli')).path, own, 'a real install beats the app copy');
+      const d = await ai.detect('codex-cli'); assert.deepStrictEqual([d.installed, d.source], [true, 'the ChatGPT app']); if (!realApp) assert.ok(/--version/.test(d.version));
+      ai.setCliPaths({ 'codex-cli': path.join(tmp, 'nope') }); assert.ok(/Settings → AI/.test((await ai.detect('codex-cli')).error));
+      ai.setCliPaths({ 'codex-cli': '' });
+      const fake = mk(path.join(tmp, 'bin2', 'claude')); fs.writeFileSync(fake, '#!/bin/sh\necho "Not logged in · Please run /login"\nexit 1\n');
+      ai.setCliPaths({ 'claude-cli': fake });
+      await assert.rejects(ai.ask({ provider: 'claude-cli', question: 'q', summary: { from: '', to: '', span: 0, current: {}, previous: {}, campaigns: [], series: [] }, workspace: 'W' }), /isn’t signed in.*install\.sh/);
+      ai.setCliPaths({ 'claude-cli': '' });
+    } finally { process.env.HOME = oldHome; process.env.PATH = oldPath; ai._test.setTerminalPath(null); fs.rmSync(tmp, { recursive: true, force: true }); }
   });
 
   console.log(`\n${n} passed`);

@@ -96,9 +96,10 @@ window.GUIDE = [
   { id: 'ai', title: 'AI without an API key', intro: 'Ask Lumen can use an API key, or the signed-in Claude or Codex app already on your computer, which uses your normal plan instead of API credits.',
     steps: [
       ['Pick a provider', 'Settings → AI → choose Anthropic API key, Claude (signed-in CLI) or ChatGPT (signed-in Codex CLI).'],
-      ['Claude CLI', 'Install Claude Code, open Terminal, run claude once and sign in with your Claude account. Lumen then runs it in a locked-down, read-only mode: no file or command access.'],
-      ['Codex CLI', 'Install Codex, run codex once and sign in with ChatGPT. Lumen runs it in read-only mode.'],
-      ['Check it', 'Use Check install, then Send test. Plan usage limits still apply, and answers take a few seconds longer than with an API key.'],
+      ['ChatGPT (Codex)', 'Easiest: the ChatGPT desktop app includes Codex, and Lumen finds and uses it with the account you’re signed in to there. No Terminal needed. (Or install Codex yourself with npm install -g @openai/codex and run codex once to sign in.)'],
+      ['Claude (Claude Code)', 'The copy inside the Claude desktop app is signed in only for the app, so Claude Code needs its own one-time sign-in. Open Terminal, run curl -fsSL https://claude.ai/install.sh | bash, then run claude and sign in with your Claude account. After that Lumen finds it by itself.', 'https://docs.claude.com/en/docs/claude-code/setup'],
+      ['Check it', 'Settings → AI → Check install shows where Lumen found it, then Send test confirms it’s signed in. If it lives somewhere unusual, paste its full path in “Where it is”. Plan usage limits still apply, and answers take a few seconds longer than with an API key.'],
+      ['Locked down', 'Lumen runs either one in a read-only mode with no file or command access; it only gets the text Lumen sends.'],
       ['What the AI sees', 'Only a summary of the window you are looking at (totals, campaigns, GA4 and YouTube headline numbers). It cannot change anything.']
     ] },
   { id: 'fix', title: 'When something goes wrong', intro: 'Most problems are an expired token, a switched-off API, or an account that lacks access.',

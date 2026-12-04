@@ -119,3 +119,11 @@ Ad management (approval queue, paused drafts, budget/pause), videos/Reels/Storie
 
 ## Next
 Claude/Codex plugin (MCP) that can read the inbox and write drafts into Lumen for approval (never send); saved reply snippets; comment replies.
+
+## 0.8.1 (AI CLIs found where they really are)
+- Fix: "isn't installed on your computer" when Claude/Codex were installed. Lumen used to run `claude`/`codex` by name through a login shell, so it only found them on the login PATH. On Bilal's MacBook Air neither is on PATH: Codex lives inside the ChatGPT app (`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`, signed in through the app, `~/.codex/auth.json` auth_mode chatgpt) and Claude Code only inside the Claude app (`~/Library/Application Support/Claude/claude-code/<ver>/<build>/claude.app/Contents/MacOS/claude`), which answers "Not logged in · Please run /login" to other apps.
+- `resolveCli` (src/ai.js) looks in order: a path set in Settings → AI ("Where it is"), Terminal's PATH (read once from `$SHELL -ilc`, so .zshrc counts), the usual install folders (~/.local/bin, ~/.claude/local, ~/.npm-global/bin, ~/.bun/bin, ~/.volta/bin, ~/Library/pnpm, Homebrew, /usr/local/bin, nvm), then the copy inside the ChatGPT/Codex app, then the newest copy inside the Claude app. A real install beats an app copy. The binary is run directly by full path, with its own folder on PATH (for `#!/usr/bin/env node` installs).
+- Check install now says where it found the CLI and shows the real error (not signed in, needs Node, failed with output) instead of always "not installed". Claude's not-signed-in message gives the one-time fix: `curl -fsSL https://claude.ai/install.sh | bash`, then `claude` to sign in.
+- Settings → AI: new optional "Where it is" path (`cliPath.<provider>` setting). Guide → AI rewritten.
+- 1 new test (37 total).
+- Unverified: Windows locations of the app-bundled CLIs (ChatGPT/Codex under %LOCALAPPDATA%\Programs, Claude under %APPDATA%\Claude\claude-code) are guesses; the Settings path covers it if they're wrong.

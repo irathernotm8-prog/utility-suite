@@ -1078,6 +1078,7 @@
         <label>Power Ask Lumen with</label><select id="prov">${b.ai.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === prov ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>
         ${isCli ? `<p class="sub" style="font-size:12px;margin:8px 0 0">Uses the app you are already signed in to on this computer, so there is no API key and no API credits. Your plan's usage limits apply. See the Guide for setup.</p>
           <label>Model (optional)</label><input id="cliModel" value="${esc(b.ai.cliModel)}" placeholder="Blank uses the app's default">
+          <label>Where it is (optional)</label><input id="cliPath" value="${esc((b.ai.cliPaths || {})[prov] || '')}" placeholder="Blank: Lumen finds it, including the copy inside the ${prov === 'codex-cli' ? 'ChatGPT' : 'Claude'} app">
           <div class="row" style="margin-top:14px"><button class="soft" id="aiCheck">Check install</button><button class="soft" id="aiTest">Send test</button><span class="sub" id="aiOut" style="margin:0"></span></div>`
         : `<label>Anthropic API key ${b.keys.anthropic ? '<span class="pill ok">saved</span>' : ''}</label><input id="kA" type="password" autocomplete="off" placeholder="${b.keys.anthropic ? 'Saved — paste a new one to replace' : 'sk-ant-…'}">
           <label>Model</label><input id="model" value="${esc(b.model)}">`}
@@ -1094,12 +1095,17 @@
     $('#capSave').onclick = async () => { try { await lumen.setBudgetCap($('#cap').value); await refreshBoot(); toast('Saved'); } catch (e) { toast(e.message); } };
     $('#prov').onchange = async (e) => { await lumen.setProvider(e.target.value); await refreshBoot(); settings(); };
     if (isCli) {
-      $('#aiCheck').onclick = async () => { $('#aiOut').textContent = 'Checking…'; const r = await lumen.detectAi(prov); $('#aiOut').textContent = r.installed ? 'Installed' + (r.version ? ' · ' + r.version : '') : 'Not found. Install it and sign in once in Terminal.'; };
-      $('#aiTest').onclick = async () => { $('#aiOut').textContent = 'Asking…'; try { $('#aiOut').textContent = 'Replied: ' + await lumen.testAi(); } catch (err) { $('#aiOut').textContent = err.message.slice(0, 160); } };
+      $('#aiCheck').onclick = async () => {
+        $('#aiOut').textContent = 'Checking…';
+        try { await lumen.setCliPath(prov, $('#cliPath').value); const r = await lumen.detectAi(prov);
+          $('#aiOut').textContent = !r.installed ? r.error : r.error ? r.error : `Found${r.source && r.source !== 'installed' ? ' in ' + r.source : ''}${r.version ? ' · ' + r.version : ''}. Now press Send test.`;
+          $('#aiOut').title = r.path || ''; } catch (err) { $('#aiOut').textContent = err.message.slice(0, 200); }
+      };
+      $('#aiTest').onclick = async () => { $('#aiOut').textContent = 'Asking…'; await lumen.setCliPath(prov, $('#cliPath').value).catch(() => {}); try { $('#aiOut').textContent = 'Replied: ' + await lumen.testAi(); } catch (err) { $('#aiOut').textContent = err.message.slice(0, 160); } };
     }
     $('#saveAi').onclick = async () => {
       try {
-        if (isCli) await lumen.setCliModel($('#cliModel').value); else { if ($('#kA').value.trim()) await lumen.setKey('anthropic', $('#kA').value); await lumen.setModel($('#model').value); }
+        if (isCli) { await lumen.setCliModel($('#cliModel').value); await lumen.setCliPath(prov, $('#cliPath').value); } else { if ($('#kA').value.trim()) await lumen.setKey('anthropic', $('#kA').value); await lumen.setModel($('#model').value); }
         if ($('#kO').value.trim()) await lumen.setKey('openai', $('#kO').value);
         await refreshBoot(); toast('Saved'); settings();
       } catch (e) { toast(e.message); }

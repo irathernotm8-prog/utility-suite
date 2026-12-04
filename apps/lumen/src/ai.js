@@ -40,45 +40,133 @@ function systemPrompt(summary, workspace) {
   ].join('\n');
 }
 
-const shq = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+const isWin = process.platform === 'win32';
+const home = () => os.homedir();
+const exists = (p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } };
+const subdirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(d, e.name)); } catch (_) { return []; } };
+const byVersionDesc = (a, b) => path.basename(b).localeCompare(path.basename(a), undefined, { numeric: true });
+
+// A path the person typed in Settings wins over everything else.
+const overrides = {};
+function setCliPaths(map) { for (const [k, v] of Object.entries(map || {})) overrides[k] = String(v || '').trim(); }
+
+// PATH as a Terminal window sees it (.zprofile and .zshrc), read once. Apps opened from the Dock get a much shorter PATH.
+let shellPath = null;
+function terminalPath(spawnImpl = spawn) {
+  if (isWin) return Promise.resolve('');
+  if (shellPath !== null) return Promise.resolve(shellPath);
+  return new Promise((resolve) => {
+    let out = '', done = false;
+    const finish = (v) => { if (!done) { done = true; shellPath = v; resolve(v); } };
+    try {
+      const c = spawnImpl(process.env.SHELL || '/bin/zsh', ['-ilc', 'printf "__LUMEN_PATH__%s__END__" "$PATH"'], { cwd: os.tmpdir(), env: process.env });
+      const t = setTimeout(() => { try { c.kill(); } catch (_) {} finish(''); }, 8000);
+      c.stdout.on('data', (d) => { out += d; });
+      c.on('error', () => { clearTimeout(t); finish(''); });
+      c.on('close', () => { clearTimeout(t); const m = out.match(/__LUMEN_PATH__(.*)__END__/s); finish(m ? m[1].trim() : ''); });
+      if (c.stdin) c.stdin.end();
+    } catch (_) { finish(''); }
+  });
+}
+
 const extraPath = () => {
-  const h = os.homedir();
-  return process.platform === 'win32' ? [] : [path.join(h, '.local', 'bin'), path.join(h, '.claude', 'local'), path.join(h, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
+  const h = home();
+  if (isWin) return [path.join(process.env.APPDATA || '', 'npm'), path.join(h, '.local', 'bin'), path.join(h, '.bun', 'bin')];
+  const nvm = subdirs(path.join(h, '.nvm', 'versions', 'node')).sort(byVersionDesc).map((d) => path.join(d, 'bin'));
+  return [path.join(h, '.local', 'bin'), path.join(h, '.claude', 'local'), path.join(h, '.npm-global', 'bin'), path.join(h, '.bun', 'bin'), path.join(h, '.volta', 'bin'), path.join(h, 'Library', 'pnpm'), '/opt/homebrew/bin', '/usr/local/bin', ...nvm];
 };
 
-// Runs a CLI the way a Terminal would (login shell, so PATH from your profile applies), with the prompt on stdin.
-function runCli(cmd, args, input, { timeoutMs = 180000, spawnImpl = spawn } = {}) {
+// The copies bundled inside the desktop apps. ChatGPT's codex uses the app's sign-in; the Claude app's copy is signed in
+// only for the app itself, so it is a last resort (it works once Claude Code has been signed in on this computer).
+function bundled(provider) {
+  const h = home(), out = [];
+  if (provider === 'codex-cli') {
+    if (isWin) {
+      for (const base of [path.join(process.env.LOCALAPPDATA || '', 'Programs'), process.env.ProgramFiles || '']) for (const app of ['ChatGPT', 'Codex']) out.push(path.join(base, app, 'resources', 'codex-cli', 'bin', 'codex.exe'));
+    } else {
+      for (const root of ['/Applications', path.join(h, 'Applications')]) for (const app of ['ChatGPT.app', 'Codex.app']) out.push(path.join(root, app, 'Contents', 'Resources', 'codex-cli', 'bin', 'codex'));
+    }
+    return out.map((p) => ({ path: p, source: 'the ChatGPT app' }));
+  }
+  const base = isWin ? path.join(process.env.APPDATA || '', 'Claude', 'claude-code') : path.join(h, 'Library', 'Application Support', 'Claude', 'claude-code');
+  for (const ver of subdirs(base).sort(byVersionDesc)) {
+    out.push(path.join(ver, isWin ? 'claude.exe' : 'claude'));
+    for (const build of subdirs(ver)) out.push(isWin ? path.join(build, 'claude.exe') : path.join(build, 'claude.app', 'Contents', 'MacOS', 'claude'), path.join(build, isWin ? 'claude.exe' : 'claude'));
+  }
+  return out.map((p) => ({ path: p, source: 'the Claude app' }));
+}
+
+// Finds the CLI: your own path, then Terminal's PATH and the usual install folders, then the copy inside the desktop app.
+async function resolveCli(provider, deps = {}) {
+  const p = PROVIDERS[provider]; if (!p || !p.cmd) return null;
+  const o = overrides[provider];
+  if (o) return exists(o) ? { path: o, source: 'your Settings' } : { path: o, source: 'your Settings', missing: true };
+  const names = isWin ? [p.cmd + '.cmd', p.cmd + '.exe', p.cmd] : [p.cmd];
+  const tp = await terminalPath(deps.spawnImpl);
+  const dirs = [...new Set([...tp.split(path.delimiter), ...(process.env.PATH || '').split(path.delimiter), ...extraPath()].filter(Boolean))];
+  for (const d of dirs) for (const n of names) { const f = path.join(d, n); if (exists(f)) return { path: f, source: 'installed' }; }
+  for (const b of bundled(provider)) if (exists(b.path)) return b;
+  return null;
+}
+
+async function runEnv() {
+  const tp = await terminalPath();
+  return { ...process.env, PATH: [...extraPath(), tp, process.env.PATH || ''].filter(Boolean).join(path.delimiter), NO_COLOR: '1' };
+}
+
+// Runs the CLI directly by its full path, with the prompt on stdin.
+async function runCli(cmd, args, input, { timeoutMs = 180000, spawnImpl = spawn } = {}) {
+  const env = await runEnv();
+  if (path.isAbsolute(cmd)) env.PATH = [path.dirname(cmd), env.PATH].join(path.delimiter); // e.g. "#!/usr/bin/env node" next to it
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, PATH: [...extraPath(), process.env.PATH || ''].filter(Boolean).join(path.delimiter), NO_COLOR: '1' };
-    const win = process.platform === 'win32';
-    const child = win ? spawnImpl(cmd, args, { env, cwd: os.tmpdir(), shell: true, windowsHide: true })
-      : spawnImpl(process.env.SHELL || '/bin/zsh', ['-lc', [cmd, ...args].map(shq).join(' ')], { env, cwd: os.tmpdir() });
+    const child = isWin ? spawnImpl(/\s/.test(cmd) ? `"${cmd}"` : cmd, args.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)), { env, cwd: os.tmpdir(), shell: true, windowsHide: true })
+      : spawnImpl(cmd, args, { env, cwd: os.tmpdir() });
     let out = '', err = '', done = false;
-    const timer = setTimeout(() => { if (!done) { done = true; child.kill(); reject(new Error(`${cmd} took longer than ${Math.round(timeoutMs / 1000)}s and was stopped.`)); } }, timeoutMs);
+    const label = path.basename(cmd);
+    const timer = setTimeout(() => { if (!done) { done = true; child.kill(); reject(new Error(`${label} took longer than ${Math.round(timeoutMs / 1000)}s and was stopped.`)); } }, timeoutMs);
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
-    child.on('error', (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } });
+    child.on('error', (e) => { if (!done) { done = true; clearTimeout(timer); resolve({ code: e.code === 'ENOENT' ? 127 : 1, stdout: '', stderr: String(e.message || e) }); } });
     child.on('close', (code) => { if (!done) { done = true; clearTimeout(timer); resolve({ code, stdout: out, stderr: err }); } });
     child.stdin.on('error', () => {});
     child.stdin.end(input || '');
   });
 }
 
-function cliProblem(cmd, r) {
-  const text = (r.stderr + r.stdout).slice(0, 400);
-  if (r.code === 127 || /not found|command not found|ENOENT|not recognized/i.test(text)) return `${cmd} isn't installed on this computer (or isn't on your PATH). Install it, run it once in Terminal to sign in, then try again.`;
-  if (/log ?in|auth|sign ?in|unauthorized|api key/i.test(text)) return `${cmd} isn't signed in. Run "${cmd}" once in Terminal and sign in with your account, then try again.`;
-  return `${cmd} failed (exit ${r.code}): ${text.trim() || 'no output'}`;
+const NAMES = { 'claude-cli': 'Claude Code', 'codex-cli': 'Codex' };
+const SIGN_IN = {
+  'claude-cli': 'Claude Code isn’t signed in. Open Terminal and run: curl -fsSL https://claude.ai/install.sh | bash   then run: claude   and sign in with your Claude account. (The copy inside the Claude app is signed in only for the app itself.)',
+  'codex-cli': 'Codex isn’t signed in. Open the ChatGPT app and sign in (or run "codex login" in Terminal), then try again.'
+};
+const NOT_FOUND = {
+  'claude-cli': 'Couldn’t find Claude Code on this computer. Open Terminal and run: curl -fsSL https://claude.ai/install.sh | bash   then run: claude   once to sign in. If it lives somewhere unusual, paste its path in Settings → AI.',
+  'codex-cli': 'Couldn’t find Codex on this computer. Install the ChatGPT desktop app (it includes Codex) or run: npm install -g @openai/codex   then sign in. If it lives somewhere unusual, paste its path in Settings → AI.'
+};
+
+function cliProblem(provider, r, bin) {
+  const text = (r.stderr + '\n' + r.stdout).trim().slice(0, 500);
+  if (/not logged in|please (run \/)?log ?in|log ?in required|sign ?in|unauthori[sz]ed|invalid api key|authentication/i.test(text)) return SIGN_IN[provider];
+  if (r.code === 127 || /ENOENT|command not found|not recognized as an internal/i.test(text)) return bin && bin.source === 'your Settings' ? `Nothing runs at the path in Settings → AI (${bin.path}). Check it, or clear it to let Lumen look by itself.` : NOT_FOUND[provider];
+  if (/env: node|node: No such file/i.test(text)) return `${NAMES[provider]} was found but needs Node.js, which Lumen can’t see. Install Node from nodejs.org, or use the native installer (see the Guide).`;
+  return `${NAMES[provider]} ran but failed (exit ${r.code}): ${text || 'no output'}`;
+}
+
+async function findBin(provider, deps) {
+  if (deps.run) return { path: PROVIDERS[provider].cmd, source: 'test' };
+  const bin = await resolveCli(provider, deps);
+  if (!bin) throw new Error(NOT_FOUND[provider]);
+  if (bin.missing) throw new Error(`Nothing at the path in Settings → AI (${bin.path}). Check it, or clear it to let Lumen look by itself.`);
+  return bin;
 }
 
 async function askCli(provider, prompt, model, deps = {}) {
   const run = deps.run || runCli;
-  const cmd = PROVIDERS[provider].cmd;
+  const bin = await findBin(provider, deps);
   if (provider === 'claude-cli') {
     const args = ['-p', '--output-format', 'text', '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch'];
     if (model) args.push('--model', model);
-    const r = await run(cmd, args, prompt);
-    if (r.code !== 0 || !r.stdout.trim()) throw new Error(cliProblem(cmd, r));
+    const r = await run(bin.path, args, prompt);
+    if (r.code !== 0 || !r.stdout.trim() || /^not logged in/i.test(r.stdout.trim())) throw new Error(cliProblem(provider, r, bin));
     return r.stdout.trim();
   }
   const outFile = path.join(os.tmpdir(), 'lumen-codex-' + Date.now() + '-' + Math.random().toString(36).slice(2) + '.txt');
@@ -86,18 +174,21 @@ async function askCli(provider, prompt, model, deps = {}) {
   if (model) args.push('--model', model);
   args.push('-');
   try {
-    const r = await run(cmd, args, prompt);
+    const r = await run(bin.path, args, prompt);
     let text = ''; try { text = fs.readFileSync(outFile, 'utf8'); } catch (_) { text = r.code === 0 ? r.stdout : ''; }
-    if (r.code !== 0 || !text.trim()) throw new Error(cliProblem(cmd, r));
+    if (r.code !== 0 || !text.trim()) throw new Error(cliProblem(provider, r, bin));
     return text.trim();
   } finally { try { fs.unlinkSync(outFile); } catch (_) {} }
 }
 
-// Is the CLI present? (Signing in is only checked when you actually ask something.)
+// Where is the CLI and does it start? (Signing in is checked by Send test.)
 async function detect(provider, deps = {}) {
   const p = PROVIDERS[provider]; if (!p || !p.cmd) return { installed: true };
-  const r = await (deps.run || runCli)(p.cmd, ['--version'], '', { timeoutMs: 20000 }).catch(() => ({ code: 1, stdout: '', stderr: '' }));
-  return r.code === 0 ? { installed: true, version: r.stdout.trim().split('\n')[0] } : { installed: false };
+  let bin; try { bin = await findBin(provider, deps); } catch (e) { return { installed: false, error: e.message }; }
+  const r = await (deps.run || runCli)(bin.path, ['--version'], '', { timeoutMs: 30000 }).catch((e) => ({ code: 1, stdout: '', stderr: String(e.message || e) }));
+  const where = deps.run ? {} : { path: bin.path, source: bin.source };
+  if (r.code === 0) return { installed: true, version: r.stdout.trim().split('\n')[0], ...where };
+  return { installed: true, ...where, error: cliProblem(provider, r, bin) };
 }
 
 // One entry point for all three providers: a system prompt plus a message list in, text out.
@@ -191,4 +282,4 @@ async function replyDraft({ messages = [], customer = 'the customer', platform =
   return { reply: reply.slice(0, platform === 'instagram' ? 1000 : 2000), needsHuman: !!o.needs_human, reason: String(o.reason || '').slice(0, 240) };
 }
 
-module.exports = { ask, draft, campaignDraft, replyDraft, complete, compact, detect, runCli, PROVIDERS, DEFAULT_MODEL };
+module.exports = { ask, draft, campaignDraft, replyDraft, complete, compact, detect, runCli, resolveCli, setCliPaths, _test: { setTerminalPath: (v) => { shellPath = v; } }, PROVIDERS, DEFAULT_MODEL };

@@ -169,7 +169,7 @@ function registerIpc() {
     return {
       workspaces, active, theme: S.getSetting('theme', 'system'), model: S.getSetting('model', ai.DEFAULT_MODEL),
       keys: { anthropic: !!getKey('anthropic'), openai: !!getKey('openai') },
-      ai: { provider: S.getSetting('aiProvider', 'anthropic'), cliModel: S.getSetting('cliModel', ''), providers: Object.entries(ai.PROVIDERS).map(([id, p]) => ({ id, label: p.label })) },
+      ai: { provider: S.getSetting('aiProvider', 'anthropic'), cliModel: S.getSetting('cliModel', ''), cliPaths: { 'claude-cli': S.getSetting('cliPath.claude-cli', ''), 'codex-cli': S.getSetting('cliPath.codex-cli', '') }, providers: Object.entries(ai.PROVIDERS).map(([id, p]) => ({ id, label: p.label })) },
       google: { hasClient: !!(S.getSetting('google.clientId', '') && getKey('google.clientSecret')), signedIn: !!getKey('google.refresh') },
       platform: process.platform,
       connectors: {
@@ -216,6 +216,7 @@ function registerIpc() {
 
   h('settings:provider', (p) => { if (!ai.PROVIDERS[p]) throw new Error('Unknown AI provider.'); S.setSetting('aiProvider', p); });
   h('settings:cliModel', (m) => S.setSetting('cliModel', String(m || '').trim()));
+  h('settings:cliPath', (p, v) => { if (!['claude-cli', 'codex-cli'].includes(p)) throw new Error('Unknown AI provider.'); const val = String(v || '').trim().replace(/^["']|["']$/g, ''); S.setSetting('cliPath.' + p, val); ai.setCliPaths({ [p]: val }); });
   h('ai:detect', (p) => ai.detect(p));
   h('ai:test', async () => {
     const text = await ai.ask({ provider: S.getSetting('aiProvider', 'anthropic'), key: getKey('anthropic'), model: S.getSetting('model', ai.DEFAULT_MODEL), cliModel: S.getSetting('cliModel', ''),
@@ -359,6 +360,7 @@ function createWindow() {
 app.whenReady().then(() => {
   S = store(open(path.join(app.getPath('userData'), 'lumen.db')));
   applyTheme(S.getSetting('theme', 'system'));
+  ai.setCliPaths({ 'claude-cli': S.getSetting('cliPath.claude-cli', ''), 'codex-cli': S.getSetting('cliPath.codex-cli', '') });
   seedDemo();
   P = makePosts({ S, cfgFor, pub });
   A = makeAds({ S, cfgFor: adsCfgFor, api: adsBound, readMedia, getCap: () => S.getSetting('budgetCap', 500) });
