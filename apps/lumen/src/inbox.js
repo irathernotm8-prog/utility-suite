@@ -19,7 +19,12 @@ async function call(url, opts, f) {
       : e.code === 10 || e.code === 200 || e.code === 230 || e.code === 3 ? ' (the token is missing a messaging permission: pages_messaging for Messenger, instagram_manage_messages for Instagram. See Guide → Inbox)'
       : e.code === 551 ? ' (this person isn’t available to message right now)'
       : e.error_subcode === 2018278 || e.error_subcode === 2534022 ? ' (outside Meta’s reply window: they need to message you again first)' : '';
-    const err = new Error((e.error_user_msg || e.message || `HTTP ${res.status}`) + hint); err.code = e.code; err.subcode = e.error_subcode; throw err;
+    const raw = e.error_user_msg || e.message || `HTTP ${res.status}`;
+    if (/not admins, developers or testers|until pages_messaging permission is reviewed|app is live/i.test(raw)) {
+      const err = new Error('Meta only lets this app message people outside your app’s admins and testers after App Review of pages_messaging (and the app being Live). Until then, use “Copy & open in Meta” to send this reply from Business Suite.');
+      err.code = e.code; err.subcode = e.error_subcode; err.review = true; throw err;
+    }
+    const err = new Error(raw + hint); err.code = e.code; err.subcode = e.error_subcode; throw err;
   }
   return body;
 }
@@ -112,6 +117,11 @@ async function inbox(ctx, f, { platform = 'all', after = {} } = {}) {
   return out;
 }
 
-const inboxUrl = (ctx) => `https://business.facebook.com/latest/inbox/all?asset_id=${encodeURIComponent(ctx.pageId)}`;
+// Business Suite's inbox for the Page; with a customer it asks Business Suite to open that conversation (best effort).
+const inboxUrl = (ctx, { platform, userId } = {}) => {
+  const q = new URLSearchParams({ asset_id: String(ctx.pageId) });
+  if (userId) { q.set('selected_item_id', String(userId)); q.set('thread_type', platform === 'instagram' ? 'IG_MESSAGE' : 'FB_MESSAGE'); q.set('mailbox_id', String(platform === 'instagram' && ctx.igId ? ctx.igId : ctx.pageId)); }
+  return `https://business.facebook.com/latest/${platform === 'instagram' ? 'inbox/instagram_direct' : platform === 'messenger' ? 'inbox/messenger' : 'inbox/all'}?${q}`;
+};
 
 module.exports = { inbox, listConversations, thread, sendReply, windowState, checkLength, customerOf, inboxUrl, LIMITS, STANDARD_MS, HUMAN_MS };

@@ -487,6 +487,16 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
     assert.strictEqual(sent.length, 2);
   });
 
+  await t('inbox: Development-mode refusal becomes an App Review message; Business Suite link targets the conversation', async () => {
+    const f = async () => jres({ error: { message: 'Cannot message users who are not admins, developers or testers of the app until pages_messaging permission is reviewed and the app is live.', code: 10 } }, false, 400);
+    const now = Date.now();
+    const e = await inboxApi.sendReply(ibCtx, { platform: 'messenger', recipientId: '9', text: 'Hi', lastCustomerAt: new Date(now).toISOString() }, f, now).catch((x) => x);
+    assert.ok(e.review && /App Review/.test(e.message) && /Copy & open in Meta/.test(e.message));
+    const u = new URL(inboxApi.inboxUrl(ibCtx, { platform: 'instagram', userId: '77' }));
+    assert.deepStrictEqual([u.pathname, u.searchParams.get('asset_id'), u.searchParams.get('selected_item_id'), u.searchParams.get('mailbox_id')], ['/latest/inbox/instagram_direct', '111', '77', '222']);
+    assert.ok(/\/latest\/inbox\/all\?asset_id=111$/.test(inboxApi.inboxUrl(ibCtx)));
+  });
+
   await t('inbox: merged list keeps Messenger when Instagram lacks permission; token errors still throw', async () => {
     const f = async (u) => /platform=instagram/.test(u) ? jres({ error: { message: '(#10) Application does not have permission', code: 10 } }, false, 403)
       : jres({ data: [{ id: 'c1', updated_time: '2026-12-04T11:00:00+0000', participants: { data: [{ id: '9', name: 'Ana' }] }, messages: { data: [] } }] });

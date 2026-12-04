@@ -134,3 +134,10 @@ Claude/Codex plugin (MCP) that can read the inbox and write drafts into Lumen fo
 - The CLI now gets the whole Terminal environment (`$SHELL -ilc 'env -0'`, read once, minus shell bookkeeping vars), not just PATH.
 - Check install lists every copy found. Only the newest version folder inside the Claude app is considered.
 - Not diagnosed live on the Mac mini (only the MacBook Air was linked to the session). If it still fails, the error now says which copy was used; run `claude -p "say OK"` in Terminal on that Mac to compare.
+
+## 0.8.3 (sending blocked until App Review → Copy & open in Meta)
+- Live finding: sending to a real customer fails with "Cannot message users who are not admins, developers or testers of the app until pages_messaging permission is reviewed and the app is live." Lumen's Meta app is in Development mode, so Meta only allows messages to people with a role on the app. Reading conversations and AI drafts work; sending to the public needs App Review of `pages_messaging` (+ `instagram_manage_messages`, and the Human Agent feature for 24h–7d replies), Business Verification, and the app switched to Live.
+- `inbox.js` turns that refusal into a plain message (`err.review`). After it happens once, the workspace's `inbox.copyMode.<ws>` setting makes **Copy & open in Meta** the main button (Approve & send stays as a secondary button; a successful send turns copy mode off).
+- **Copy & open in Meta** (`inbox:copyOpen`): copies the approved reply to the clipboard (main process `clipboard`) and opens Business Suite's inbox for that conversation (`/latest/inbox/messenger|instagram_direct?asset_id=…&selected_item_id=<customer id>&mailbox_id=…&thread_type=…`; the conversation deep link is best effort, the Page inbox always opens). Logged in Sent as "copied to Meta".
+- Guide → Inbox explains App Review. 1 new test (38 total).
+- Unverified: whether Business Suite honours `selected_item_id` with a PSID/IGSID.

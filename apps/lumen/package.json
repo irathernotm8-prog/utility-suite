@@ -1,7 +1,7 @@
 {
   "name": "lumen",
   "productName": "Lumen",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Ads, analytics, a posting calendar and a Messenger + Instagram inbox in one calm place: Meta first (reporting, Facebook and Instagram posting, DM replies you approve), with optional Google and Salesforce, plus an AI you can ask with or without an API key.",
   "main": "src/main.js",
   "author": "Bilal",

@@ -725,7 +725,9 @@
         <div class="row"><input id="ibInstr" placeholder="Note for the AI (optional), e.g. “offer a callback tomorrow”"><button class="soft" type="button" id="ibAi">Draft with AI</button></div>
         <div id="ibFlag">${flag && flag.needsHuman ? `<div class="ibflag">Check before sending: ${esc(flag.reason || 'the AI could not answer this from your reply notes.')}</div>` : flag && flag.reason ? `<div class="sub" style="margin:6px 0 0;font-size:12px">${esc(flag.reason)}</div>` : ''}</div>
         <textarea id="ibText" rows="5" placeholder="${closed ? 'Reply window closed.' : 'Write a reply, or draft one with AI and edit it.'}">${esc(text)}</textarea>
-        <div class="row between"><span class="sub" id="ibCnt" style="margin:0;font-size:12px"></span><div class="row"><button class="ghost" type="button" id="ibClear">Clear</button><button class="primary" type="button" id="ibSend">Approve &amp; send</button></div></div>
+        <div class="row between"><span class="sub" id="ibCnt" style="margin:0;font-size:12px"></span><div class="row"><button class="ghost" type="button" id="ibClear">Clear</button>${ib.data.copyMode
+          ? '<button class="soft" type="button" id="ibSend" title="Meta blocks this until your app passes App Review">Approve &amp; send</button><button class="primary" type="button" id="ibCopy">Copy &amp; open in Meta</button>'
+          : '<button class="soft" type="button" id="ibCopy" title="Copies the reply and opens this conversation in Meta Business Suite">Copy &amp; open in Meta</button><button class="primary" type="button" id="ibSend">Approve &amp; send</button>'}</div></div>
       </fieldset>`;
     const msgs = $('#ibMsgs'); msgs.scrollTop = 1e9;
     const ta = $('#ibText');
@@ -755,7 +757,15 @@
         await lumen.inboxSend(st.ws, { convId: id, platform: conv.platform, text: body, approved: true });
         toast('Sent'); delete ib.data.drafts[id]; ta.value = '';
         await loadIb(true, true);
-      } catch (err) { toast(err.message.slice(0, 200)); b.disabled = false; }
+      } catch (err) {
+        if (/App Review/.test(err.message)) { ib.data.copyMode = true; toast('Meta won’t let Lumen send to customers until your app passes App Review. Use Copy & open in Meta for now.'); openThread(true); return; }
+        toast(err.message.slice(0, 200)); b.disabled = false;
+      }
+    };
+    $('#ibCopy').onclick = async () => {
+      const body = ta.value.trim(); if (!body) return toast('Write a reply first.');
+      try { await lumen.inboxCopyOpen(st.ws, { convId: id, platform: conv.platform, text: body, userId: t.customer.id, name: t.customer.name }); toast('Reply copied. Paste it into the conversation in Meta (⌘V) and send.'); }
+      catch (err) { toast(err.message.slice(0, 200)); }
     };
   }
 
@@ -772,8 +782,8 @@
 
   async function ibSentLog() {
     const rows = await lumen.inboxSent(st.ws), m = $('#modal'); m.hidden = false;
-    m.innerHTML = `<div class="sheet" role="dialog" aria-label="Sent replies"><div class="row between"><h2>Sent from Lumen</h2><button class="ghost" id="sClose" aria-label="Close">✕</button></div>
-      ${rows.length ? rows.map((r) => `<div class="ibsent"><div class="row between"><b>${esc(r.recipient_name || 'Someone')} · ${esc(IBP[r.platform] || r.platform)}</b><span class="sub" style="margin:0;font-size:12px">${esc(new Date(r.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}${r.tag ? ' · Human Agent tag' : ''}</span></div><div>${esc(r.text)}</div>${r.ok ? '' : `<div class="err">Not sent: ${esc(r.error || '')}</div>`}</div>`).join('') : '<div class="empty">Nothing sent from Lumen yet.</div>'}</div>`;
+    m.innerHTML = `<div class="sheet" role="dialog" aria-label="Sent replies"><div class="row between"><h2>Sent or copied from Lumen</h2><button class="ghost" id="sClose" aria-label="Close">✕</button></div>
+      ${rows.length ? rows.map((r) => `<div class="ibsent"><div class="row between"><b>${esc(r.recipient_name || 'Someone')} · ${esc(IBP[r.platform] || r.platform)}</b><span class="sub" style="margin:0;font-size:12px">${esc(new Date(r.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}${r.tag === 'COPIED' ? ' · copied to Meta to send there' : r.tag ? ' · Human Agent tag' : ''}</span></div><div>${esc(r.text)}</div>${r.ok ? '' : `<div class="err">Not sent: ${esc(r.error || '')}</div>`}</div>`).join('') : '<div class="empty">Nothing sent from Lumen yet.</div>'}</div>`;
     const close = () => { m.hidden = true; m.innerHTML = ''; };
     $('#sClose', m).onclick = close; m.onclick = (e) => { if (e.target === m) close(); };
   }

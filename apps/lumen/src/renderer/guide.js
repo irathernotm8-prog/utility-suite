@@ -52,7 +52,8 @@ window.GUIDE = [
       ['Reply', 'Pick a conversation, press Draft with AI (add a note like “offer a callback” if you want), edit the text, then Approve & send. Lumen shows exactly what will go out and to whom before it sends. Drafts are saved as you type.'],
       ['Meta’s reply windows', 'You can reply within 24 hours of their last message. From 24 hours to 7 days, Lumen sends with Meta’s Human Agent tag, which Meta allows because a person approves every reply. After 7 days Meta blocks replies until they message again; Lumen shows this on each conversation.'],
       ['What you’ll see', 'Meta only shares the latest 20 messages of each conversation, and photos, stickers and story replies show as a placeholder (Open in Meta shows them). Lumen checks for new messages every couple of minutes while it is open; the red number on Inbox counts people waiting on a reply.'],
-      ['Sent log', 'Inbox → Sent lists every reply sent from Lumen, including any Meta refused and why.']
+      ['Sending to customers needs App Review', 'While your Meta app is in Development mode, Meta only lets it message the app’s own admins, developers and testers. To reply to customers from Lumen, the app needs App Review for pages_messaging (and instagram_manage_messages for Instagram), Business Verification, and to be switched to Live. Until then, use Copy & open in Meta: Lumen copies your approved reply and opens the conversation in Business Suite, where you paste it (⌘V) and send.', 'https://developers.facebook.com/docs/app-review'],
+      ['Sent log', 'Inbox → Sent lists every reply sent or copied from Lumen, including any Meta refused and why.']
     ] },
   { id: 'google', title: 'Google sign-in (Analytics, Ads, YouTube)', intro: 'One Google sign-in powers all three. You create a small private “OAuth client” once; it takes about ten minutes and never costs anything.',
     steps: [

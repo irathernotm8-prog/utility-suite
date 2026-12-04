@@ -1,5 +1,5 @@
 // Lumen — main process. Owns the database, secrets and network calls; the window only sees what preload exposes.
-const { app, BrowserWindow, ipcMain, nativeTheme, nativeImage, dialog, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme, nativeImage, dialog, safeStorage, shell, clipboard } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { open, store, iso, localToday, addDays } = require('./db');
@@ -296,7 +296,7 @@ function registerIpc() {
     const ctx = await pageCtx(ws), key = ws + '|' + platform + '|' + JSON.stringify(after || {}), hit = listCache.get(key);
     const data = !force && hit && Date.now() - hit.at < 30e3 ? hit.data : await inboxApi.inbox(ctx, fetch, { platform, after: after || {} });
     listCache.set(key, { at: Date.now(), data });
-    return { ...data, drafts: S.inboxDrafts(ws), page: { name: ctx.name, igUser: ctx.igUser, hasInstagram: !!ctx.igId, url: inboxApi.inboxUrl(ctx) } };
+    return { ...data, drafts: S.inboxDrafts(ws), copyMode: !!S.getSetting('inbox.copyMode.' + ws, false), page: { name: ctx.name, igUser: ctx.igUser, hasInstagram: !!ctx.igId, url: inboxApi.inboxUrl(ctx) } };
   });
   h('inbox:thread', async (ws, convId) => ({ ...(await inboxApi.thread(await pageCtx(ws), String(convId), fetch)), draft: S.inboxDrafts(ws)[convId] || null }));
   h('inbox:saveDraft', (ws, convId, text) => S.saveInboxDraft(ws, String(convId), String(text || '')));
@@ -315,10 +315,24 @@ function registerIpc() {
     try {
       const r = await inboxApi.sendReply(ctx, { platform: d.platform, recipientId: t.customer.id, text: d.text, lastCustomerAt: t.lastCustomerAt }, fetch);
       S.logInboxSend(ws, { ...entry, text: r.text, tag: r.tag, message_id: r.messageId });
+      S.setSetting('inbox.copyMode.' + ws, false);
       S.saveInboxDraft(ws, convId, '');
       for (const k of listCache.keys()) if (k.startsWith(ws + '|')) listCache.delete(k);
       return r;
-    } catch (e) { S.logInboxSend(ws, { ...entry, ok: false, error: String(e.message || e) }); throw e; }
+    } catch (e) {
+      S.logInboxSend(ws, { ...entry, ok: false, error: String(e.message || e) });
+      if (e.review) S.setSetting('inbox.copyMode.' + ws, true); // until App Review, offer Copy & open in Meta first
+      throw e;
+    }
+  });
+  // Fallback while the Meta app isn't approved to message the public: copy the approved reply and open the conversation in Business Suite.
+  h('inbox:copyOpen', async (ws, d) => {
+    const text = String((d && d.text) || '').trim(); if (!text) throw new Error('Write a reply first.');
+    const ctx = await pageCtx(ws);
+    clipboard.writeText(text);
+    await shell.openExternal(inboxApi.inboxUrl(ctx, { platform: d.platform, userId: d.userId }));
+    S.logInboxSend(ws, { conv_id: String(d.convId || ''), platform: d.platform, recipient_id: d.userId || null, recipient_name: d.name || null, text, tag: 'COPIED', ok: true });
+    return true;
   });
   h('inbox:notes', (ws) => S.getSetting('inbox.notes.' + ws, ''));
   h('inbox:setNotes', (ws, text) => S.setSetting('inbox.notes.' + ws, String(text || '').slice(0, 20000)));
