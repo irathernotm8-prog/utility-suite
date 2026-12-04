@@ -2,6 +2,7 @@
 
 What changed in each app, newest first. Lines with a note after the dash show up as "What's new" in Utility Hub.
 
+- 2026-12-04 16:39 — **Lumen 0.8.2** — Fix: Claude could say 'not logged in' when you are. Lumen now tries every copy of Claude Code and Codex on your computer and uses the first one that's signed in, and passes along your Terminal settings (like a saved token) that apps opened from the Dock don't see. If it still can't connect, the message lists each copy it tried and why.
 - 2026-12-04 10:25 — **Lumen 0.8.1** — Fix: Claude and ChatGPT showed as not installed when they were. Lumen now finds Codex inside the ChatGPT app (using your ChatGPT sign-in) and Claude Code wherever it lives, says where it found it, and shows the real problem (for example, not signed in) with the fix. New optional 'Where it is' path in Settings → AI.
 - 2026-12-04 16:05 — **Lumen 0.8.0** — Inbox: your Page's Messenger and Instagram messages in one place, with AI reply drafts from your own Reply notes. Nothing is ever sent until you press Approve & send and confirm. Shows each conversation's reply window (24 hours, then 7 days with Meta's Human Agent tag), flags questions the AI can't answer, saves drafts as you type, and logs every reply sent. Needs messaging permissions on the posting token (Guide → Inbox).
 - 2026-12-03 20:35 — **Slipway 0.1.0** — First release: publish from any Mac with checks before every publish (newest source, one publisher at a time, no reused versions)

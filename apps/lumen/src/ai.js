@@ -50,24 +50,32 @@ const byVersionDesc = (a, b) => path.basename(b).localeCompare(path.basename(a),
 const overrides = {};
 function setCliPaths(map) { for (const [k, v] of Object.entries(map || {})) overrides[k] = String(v || '').trim(); }
 
-// PATH as a Terminal window sees it (.zprofile and .zshrc), read once. Apps opened from the Dock get a much shorter PATH.
-let shellPath = null;
-function terminalPath(spawnImpl = spawn) {
-  if (isWin) return Promise.resolve('');
-  if (shellPath !== null) return Promise.resolve(shellPath);
+// The environment a Terminal window has (.zprofile and .zshrc), read once. Apps opened from the Dock get a much shorter PATH
+// and none of the exports in your shell profile (for example a Claude token or CLAUDE_CONFIG_DIR), so the CLIs get these too.
+let shellEnv = null;
+const SKIP_ENV = /^(PWD|OLDPWD|SHLVL|_|TERM_SESSION_ID|ELECTRON_.*|NODE_OPTIONS|__CF.*|XPC_.*|TMPDIR)$/;
+function terminalEnv(spawnImpl = spawn) {
+  if (isWin) return Promise.resolve({});
+  if (shellEnv !== null) return Promise.resolve(shellEnv);
   return new Promise((resolve) => {
     let out = '', done = false;
-    const finish = (v) => { if (!done) { done = true; shellPath = v; resolve(v); } };
+    const finish = (v) => { if (!done) { done = true; shellEnv = v; resolve(v); } };
     try {
-      const c = spawnImpl(process.env.SHELL || '/bin/zsh', ['-ilc', 'printf "__LUMEN_PATH__%s__END__" "$PATH"'], { cwd: os.tmpdir(), env: process.env });
-      const t = setTimeout(() => { try { c.kill(); } catch (_) {} finish(''); }, 8000);
+      const c = spawnImpl(process.env.SHELL || '/bin/zsh', ['-ilc', 'printf "__LUMEN_ENV__"; /usr/bin/env -0; printf "__END__"'], { cwd: os.tmpdir(), env: process.env });
+      const t = setTimeout(() => { try { c.kill(); } catch (_) {} finish({}); }, 8000);
       c.stdout.on('data', (d) => { out += d; });
-      c.on('error', () => { clearTimeout(t); finish(''); });
-      c.on('close', () => { clearTimeout(t); const m = out.match(/__LUMEN_PATH__(.*)__END__/s); finish(m ? m[1].trim() : ''); });
+      c.on('error', () => { clearTimeout(t); finish({}); });
+      c.on('close', () => {
+        clearTimeout(t);
+        const m = out.match(/__LUMEN_ENV__([\s\S]*)__END__/), env = {};
+        if (m) for (const kv of m[1].split('\0')) { const i = kv.indexOf('='); if (i > 0) { const k = kv.slice(0, i); if (!SKIP_ENV.test(k)) env[k] = kv.slice(i + 1); } }
+        finish(env);
+      });
       if (c.stdin) c.stdin.end();
-    } catch (_) { finish(''); }
+    } catch (_) { finish({}); }
   });
 }
+const terminalPath = async (spawnImpl) => (await terminalEnv(spawnImpl)).PATH || '';
 
 const extraPath = () => {
   const h = home();
@@ -89,29 +97,34 @@ function bundled(provider) {
     return out.map((p) => ({ path: p, source: 'the ChatGPT app' }));
   }
   const base = isWin ? path.join(process.env.APPDATA || '', 'Claude', 'claude-code') : path.join(h, 'Library', 'Application Support', 'Claude', 'claude-code');
-  for (const ver of subdirs(base).sort(byVersionDesc)) {
-    out.push(path.join(ver, isWin ? 'claude.exe' : 'claude'));
-    for (const build of subdirs(ver)) out.push(isWin ? path.join(build, 'claude.exe') : path.join(build, 'claude.app', 'Contents', 'MacOS', 'claude'), path.join(build, isWin ? 'claude.exe' : 'claude'));
+  for (const ver of subdirs(base).sort(byVersionDesc)) { // only the newest version the app has unpacked; older folders may be half-removed
+    const here = [path.join(ver, isWin ? 'claude.exe' : 'claude')];
+    for (const build of subdirs(ver)) here.push(isWin ? path.join(build, 'claude.exe') : path.join(build, 'claude.app', 'Contents', 'MacOS', 'claude'), path.join(build, isWin ? 'claude.exe' : 'claude'));
+    if (here.some(exists)) { out.push(...here); break; }
   }
   return out.map((p) => ({ path: p, source: 'the Claude app' }));
 }
 
-// Finds the CLI: your own path, then Terminal's PATH and the usual install folders, then the copy inside the desktop app.
-async function resolveCli(provider, deps = {}) {
-  const p = PROVIDERS[provider]; if (!p || !p.cmd) return null;
+// Every copy of the CLI on this computer, best first: your own path, Terminal's PATH and the usual install folders, then the
+// copy inside the desktop app. The same file reached two ways is listed once.
+async function resolveAll(provider, deps = {}) {
+  const p = PROVIDERS[provider]; if (!p || !p.cmd) return [];
   const o = overrides[provider];
-  if (o) return exists(o) ? { path: o, source: 'your Settings' } : { path: o, source: 'your Settings', missing: true };
+  if (o) return [exists(o) ? { path: o, source: 'your Settings' } : { path: o, source: 'your Settings', missing: true }];
   const names = isWin ? [p.cmd + '.cmd', p.cmd + '.exe', p.cmd] : [p.cmd];
   const tp = await terminalPath(deps.spawnImpl);
   const dirs = [...new Set([...tp.split(path.delimiter), ...(process.env.PATH || '').split(path.delimiter), ...extraPath()].filter(Boolean))];
-  for (const d of dirs) for (const n of names) { const f = path.join(d, n); if (exists(f)) return { path: f, source: 'installed' }; }
-  for (const b of bundled(provider)) if (exists(b.path)) return b;
-  return null;
+  const out = [], seen = new Set();
+  const add = (c) => { let real = c.path; try { real = fs.realpathSync(c.path); } catch (_) {} if (!seen.has(real)) { seen.add(real); out.push(c); } };
+  for (const d of dirs) for (const n of names) { const f = path.join(d, n); if (exists(f)) add({ path: f, source: 'installed' }); }
+  for (const b of bundled(provider)) if (exists(b.path)) add(b);
+  return out;
 }
+const resolveCli = async (provider, deps) => (await resolveAll(provider, deps))[0] || null;
 
 async function runEnv() {
-  const tp = await terminalPath();
-  return { ...process.env, PATH: [...extraPath(), tp, process.env.PATH || ''].filter(Boolean).join(path.delimiter), NO_COLOR: '1' };
+  const te = await terminalEnv();
+  return { ...process.env, ...te, PATH: [...extraPath(), te.PATH || '', process.env.PATH || ''].filter(Boolean).join(path.delimiter), NO_COLOR: '1' };
 }
 
 // Runs the CLI directly by its full path, with the prompt on stdin.
@@ -151,17 +164,37 @@ function cliProblem(provider, r, bin) {
   return `${NAMES[provider]} ran but failed (exit ${r.code}): ${text || 'no output'}`;
 }
 
-async function findBin(provider, deps) {
-  if (deps.run) return { path: PROVIDERS[provider].cmd, source: 'test' };
-  const bin = await resolveCli(provider, deps);
-  if (!bin) throw new Error(NOT_FOUND[provider]);
-  if (bin.missing) throw new Error(`Nothing at the path in Settings → AI (${bin.path}). Check it, or clear it to let Lumen look by itself.`);
-  return bin;
+async function findBins(provider, deps) {
+  if (deps.run) return [{ path: PROVIDERS[provider].cmd, source: 'test' }];
+  const bins = await resolveAll(provider, deps);
+  if (!bins.length) throw new Error(NOT_FOUND[provider]);
+  if (bins[0].missing) throw new Error(`Nothing at the path in Settings → AI (${bins[0].path}). Check it, or clear it to let Lumen look by itself.`);
+  return bins;
+}
+const findBin = async (provider, deps) => (await findBins(provider, deps))[0];
+const where = (b) => (b.source === 'installed' ? b.path.replace(home(), '~') : b.source === 'test' ? b.path : `the copy inside ${b.source.replace(/^the /, 'the ')}`);
+const signInIssue = (msg, provider) => msg === SIGN_IN[provider];
+
+// Tries each copy in turn; a copy that isn't signed in (often the one inside the desktop app) falls through to the next.
+async function askCli(provider, prompt, model, deps = {}) {
+  const bins = await findBins(provider, deps), tried = [];
+  for (const bin of bins) {
+    try { return await askOne(provider, bin, prompt, model, deps); }
+    catch (e) {
+      tried.push({ bin, msg: e.message });
+      if (!(signInIssue(e.message, provider) || /^Couldn’t find|^Nothing runs/.test(e.message))) break;
+    }
+  }
+  const last = tried[tried.length - 1];
+  if (tried.length > 1 || bins.length > 1) {
+    const list = tried.map((t) => `${where(t.bin)}: ${signInIssue(t.msg, provider) ? 'not signed in' : t.msg}`).join(' · ');
+    throw new Error(`${signInIssue(last.msg, provider) ? SIGN_IN[provider] : last.msg} (Tried ${list})`);
+  }
+  throw new Error(`${last.msg}${deps.run ? '' : ` (Used ${where(last.bin)})`}`);
 }
 
-async function askCli(provider, prompt, model, deps = {}) {
+async function askOne(provider, bin, prompt, model, deps) {
   const run = deps.run || runCli;
-  const bin = await findBin(provider, deps);
   if (provider === 'claude-cli') {
     const args = ['-p', '--output-format', 'text', '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch'];
     if (model) args.push('--model', model);
@@ -184,11 +217,12 @@ async function askCli(provider, prompt, model, deps = {}) {
 // Where is the CLI and does it start? (Signing in is checked by Send test.)
 async function detect(provider, deps = {}) {
   const p = PROVIDERS[provider]; if (!p || !p.cmd) return { installed: true };
-  let bin; try { bin = await findBin(provider, deps); } catch (e) { return { installed: false, error: e.message }; }
+  let bins; try { bins = await findBins(provider, deps); } catch (e) { return { installed: false, error: e.message }; }
+  const bin = bins[0], others = deps.run ? {} : { copies: bins.map(where) };
   const r = await (deps.run || runCli)(bin.path, ['--version'], '', { timeoutMs: 30000 }).catch((e) => ({ code: 1, stdout: '', stderr: String(e.message || e) }));
-  const where = deps.run ? {} : { path: bin.path, source: bin.source };
-  if (r.code === 0) return { installed: true, version: r.stdout.trim().split('\n')[0], ...where };
-  return { installed: true, ...where, error: cliProblem(provider, r, bin) };
+  const loc = deps.run ? {} : { path: bin.path, source: bin.source };
+  if (r.code === 0) return { installed: true, version: r.stdout.trim().split('\n')[0], ...loc, ...others };
+  return { installed: true, ...loc, ...others, error: cliProblem(provider, r, bin) };
 }
 
 // One entry point for all three providers: a system prompt plus a message list in, text out.
@@ -282,4 +316,4 @@ async function replyDraft({ messages = [], customer = 'the customer', platform =
   return { reply: reply.slice(0, platform === 'instagram' ? 1000 : 2000), needsHuman: !!o.needs_human, reason: String(o.reason || '').slice(0, 240) };
 }
 
-module.exports = { ask, draft, campaignDraft, replyDraft, complete, compact, detect, runCli, resolveCli, setCliPaths, _test: { setTerminalPath: (v) => { shellPath = v; } }, PROVIDERS, DEFAULT_MODEL };
+module.exports = { ask, draft, campaignDraft, replyDraft, complete, compact, detect, runCli, resolveCli, setCliPaths, resolveAll, _test: { setTerminalPath: (v) => { shellEnv = v === null ? null : { PATH: v }; } }, PROVIDERS, DEFAULT_MODEL };

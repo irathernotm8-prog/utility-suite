@@ -540,6 +540,14 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
       ai.setCliPaths({ 'claude-cli': fake });
       await assert.rejects(ai.ask({ provider: 'claude-cli', question: 'q', summary: { from: '', to: '', span: 0, current: {}, previous: {}, campaigns: [], series: [] }, workspace: 'W' }), /isn’t signed in.*install\.sh/);
       ai.setCliPaths({ 'claude-cli': '' });
+      // Your own install is not signed in, but the Claude app's copy is: Lumen falls through to the one that works.
+      fs.writeFileSync(own, '#!/bin/sh\necho "Not logged in · Please run /login"\nexit 1\n');
+      fs.writeFileSync(newest, '#!/bin/sh\ncat >/dev/null\necho "Spend is up."\n');
+      const summ = { from: '', to: '', span: 0, current: {}, previous: {}, campaigns: [], series: [] };
+      assert.strictEqual(await ai.ask({ provider: 'claude-cli', question: 'q', summary: summ, workspace: 'W' }), 'Spend is up.');
+      fs.writeFileSync(newest, '#!/bin/sh\necho "Not logged in · Please run /login"\nexit 1\n');
+      await assert.rejects(ai.ask({ provider: 'claude-cli', question: 'q', summary: summ, workspace: 'W' }), /isn’t signed in.*Tried ~\/\.local\/bin\/claude: not signed in · the copy inside the Claude app: not signed in/);
+      assert.strictEqual((await ai.detect('claude-cli')).copies.length, 2);
     } finally { process.env.HOME = oldHome; process.env.PATH = oldPath; ai._test.setTerminalPath(null); fs.rmSync(tmp, { recursive: true, force: true }); }
   });
 

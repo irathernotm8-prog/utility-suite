@@ -1098,7 +1098,7 @@
       $('#aiCheck').onclick = async () => {
         $('#aiOut').textContent = 'Checking…';
         try { await lumen.setCliPath(prov, $('#cliPath').value); const r = await lumen.detectAi(prov);
-          $('#aiOut').textContent = !r.installed ? r.error : r.error ? r.error : `Found${r.source && r.source !== 'installed' ? ' in ' + r.source : ''}${r.version ? ' · ' + r.version : ''}. Now press Send test.`;
+          $('#aiOut').textContent = !r.installed ? r.error : r.error ? r.error : `Found${r.source && r.source !== 'installed' ? ' in ' + r.source : ''}${r.version ? ' · ' + r.version : ''}${r.copies && r.copies.length > 1 ? ` (${r.copies.length} copies; Lumen uses the first one that’s signed in: ${r.copies.join(' · ')})` : ''}. Now press Send test.`;
           $('#aiOut').title = r.path || ''; } catch (err) { $('#aiOut').textContent = err.message.slice(0, 200); }
       };
       $('#aiTest').onclick = async () => { $('#aiOut').textContent = 'Asking…'; await lumen.setCliPath(prov, $('#cliPath').value).catch(() => {}); try { $('#aiOut').textContent = 'Replied: ' + await lumen.testAi(); } catch (err) { $('#aiOut').textContent = err.message.slice(0, 160); } };

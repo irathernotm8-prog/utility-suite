@@ -127,3 +127,10 @@ Claude/Codex plugin (MCP) that can read the inbox and write drafts into Lumen fo
 - Settings → AI: new optional "Where it is" path (`cliPath.<provider>` setting). Guide → AI rewritten.
 - 1 new test (37 total).
 - Unverified: Windows locations of the app-bundled CLIs (ChatGPT/Codex under %LOCALAPPDATA%\Programs, Claude under %APPDATA%\Claude\claude-code) are guesses; the Settings path covers it if they're wrong.
+
+## 0.8.2 (Claude "not logged in" when it is)
+- Reported on the Mac mini: Lumen said Claude Code wasn't signed in although it was. Two causes this release covers: (1) Lumen used the first copy it found, which can be the Claude app's own copy (signed in only for the app) instead of your signed-in install; (2) CLIs launched from an app opened from the Dock miss everything exported in .zshrc/.zprofile (a token, CLAUDE_CONFIG_DIR, API keys).
+- `resolveAll` lists every copy (Settings path, Terminal PATH, install folders, newest copy inside the ChatGPT/Claude app; same file via a symlink listed once). `askCli` tries them in order and falls through when one isn't signed in or can't run; if all fail, the error lists each copy tried and why.
+- The CLI now gets the whole Terminal environment (`$SHELL -ilc 'env -0'`, read once, minus shell bookkeeping vars), not just PATH.
+- Check install lists every copy found. Only the newest version folder inside the Claude app is considered.
+- Not diagnosed live on the Mac mini (only the MacBook Air was linked to the session). If it still fails, the error now says which copy was used; run `claude -p "say OK"` in Terminal on that Mac to compare.
