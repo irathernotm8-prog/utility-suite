@@ -2,6 +2,7 @@
 
 What changed in each app, newest first. Lines with a note after the dash show up as "What's new" in Utility Hub.
 
+- 2026-12-04 17:07 — **Atoll 0.2.2** — Live match works again: Atoll now signs its FotMob requests the same way Touchline 0.2.2 does, reuses Touchline's keys when they're fresher, and re-reads them from fotmob.com on its own when FotMob changes them.
 - 2026-12-04 16:54 — **Lumen 0.8.3** — Inbox: Meta won't let the app message customers until it passes App Review, so Lumen now offers Copy & open in Meta: it copies your approved reply and opens the conversation in Business Suite, where you paste and send. Lumen switches to this automatically after Meta refuses a send.
 - 2026-12-04 16:39 — **Lumen 0.8.2** — Fix: Claude could say 'not logged in' when you are. Lumen now tries every copy of Claude Code and Codex on your computer and uses the first one that's signed in, and passes along your Terminal settings (like a saved token) that apps opened from the Dock don't see. If it still can't connect, the message lists each copy it tried and why.
 - 2026-12-04 10:25 — **Lumen 0.8.1** — Fix: Claude and ChatGPT showed as not installed when they were. Lumen now finds Codex inside the ChatGPT app (using your ChatGPT sign-in) and Claude Code wherever it lives, says where it found it, and shows the real problem (for example, not signed in) with the fix. New optional 'Where it is' path in Settings → AI.

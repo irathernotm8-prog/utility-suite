@@ -234,6 +234,21 @@ test('add-ons: off by default, connect when on, moments for meetings and mail, l
   assert.match(installPaths('beam', { platform: 'win32', env: { LOCALAPPDATA: 'C:\\L' }, home: 'C:\\U' })[0], /Programs.Utility Suite.Beam.Beam\.exe$/);
 });
 
+test('touchline: FotMob requests are signed (x-mas) and the vendored copy matches Touchline', () => {
+  const auth = require('../src/touchline/vendor/fotmob-auth');
+  const url = 'https://www.fotmob.com/api/data/matches?date=20261204&timezone=America%2FChicago&ccode3=USA';
+  const h = auth.headersFor(url);
+  const { body, signature } = JSON.parse(Buffer.from(h['x-mas'], 'base64').toString('utf8'));
+  assert.equal(body.url, '/api/data/matches?date=20261204&timezone=America%2FChicago&ccode3=USA');
+  assert.equal(signature, require('crypto').createHash('md5').update(JSON.stringify(body) + auth.SEED.secret).digest('hex').toUpperCase());
+  assert.deepEqual(auth.headersFor('https://images.fotmob.com/image_resources/logo/teamlogo/9825.png'), {}, 'images are not signed');
+  const tl = path.join(__dirname, '..', '..', 'touchline', 'src', 'data');
+  if (fs.existsSync(tl)) for (const f of ['http.js', 'cache.js', 'normalize.js', 'espn.js', 'fotmob-auth.js']) {
+    const mine = fs.readFileSync(path.join(__dirname, '..', 'src', 'touchline', 'vendor', f), 'utf8').replace(/^\/\/ Vendored from.*\n/, '');
+    assert.equal(mine, fs.readFileSync(path.join(tl, f), 'utf8'), `${f} differs from Touchline's: run npm run sync-touchline`);
+  }
+});
+
 test('settings: defaults merge, nested modules and focus keep the rest', () => {
   const s = new Store(tmp());
   assert.equal(s.settings().style, DEFAULTS.style);

@@ -64,3 +64,5 @@ Pull before starting work. Stay inside `apps/touchline`; `tools/`, `suite.json` 
 - `TOUCHLINE_USER_DATA=/tmp/tl-test npm start` gives a clean settings and cache folder.
 - `TOUCHLINE_FOTMOB_OFF=1` makes every FotMob call fail, to check the ESPN backup and offline notices.
 - Screenshots of every page (Linux): `TOUCHLINE_E2E=/tmp/shots TOUCHLINE_USER_DATA=/tmp/tl-e2e xvfb-run -a -s "-screen 0 1440x960x24" npx electron . --no-sandbox`. `TOUCHLINE_E2E_ONLY=<regex>` limits it to some steps. On a Mac, the same command without `xvfb-run` works.
+
+- **Atoll uses this data layer too.** `apps/atoll/src/touchline/vendor` is a copy of `http.js`, `cache.js`, `normalize.js`, `espn.js` and `fotmob-auth.js`. After changing any of them (or FotMob's signing), tell the Utility Package chat, or run `npm run sync-touchline` in `apps/atoll` and bump Atoll's version; Atoll's `npm test` fails while the copies differ.

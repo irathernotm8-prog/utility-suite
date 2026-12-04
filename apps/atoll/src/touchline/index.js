@@ -15,9 +15,27 @@ const SCHEMA = 2;   // follows Touchline's SCHEMA; bump together
 let cache = null;
 let fixtures = null; // tests: a folder of saved responses (day, match, team, search .json.gz) read instead of the network
 
-function init(dir, { fixtureDir = null } = {}) {
+const auth = require('./vendor/fotmob-auth');
+
+/** Touchline's app-data folder, where it saves FotMob's signing keys (fotmob-keys.json). */
+function touchlineDir() {
+  const home = require('os').homedir();
+  if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'Touchline');
+  if (process.platform === 'win32') return path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Touchline');
+  return path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'Touchline');
+}
+
+function init(dir, { fixtureDir = null, touchline = touchlineDir() } = {}) {
   cache = new Cache(path.join(dir, 'cache', `touchline-v${SCHEMA}`));
   if (fixtureDir) fixtures = fixtureDir;
+  // Since Dec 2026 FotMob only answers signed requests (see vendor/fotmob-auth.js). Atoll keeps its own copy of the
+  // keys, and starts from Touchline's if Touchline has fresher ones, so the two don't both have to re-read fotmob.com.
+  try {
+    const mine = path.join(dir, 'fotmob-keys.json'), theirs = path.join(touchline, 'fotmob-keys.json');
+    const at = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')).at || 0; } catch { return -1; } };
+    if (at(theirs) > at(mine)) { fs.mkdirSync(dir, { recursive: true }); fs.copyFileSync(theirs, mine); }
+  } catch (_) {}
+  auth.init(dir);
 }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -67,4 +85,4 @@ async function searchTeams(term) {
   return (r.value.teams || []).slice(0, 8);
 }
 
-module.exports = { init, day, match, team, searchTeams, today, TZ, img: N.img };
+module.exports = { init, day, match, team, searchTeams, today, TZ, img: N.img, auth: () => auth.status() };
