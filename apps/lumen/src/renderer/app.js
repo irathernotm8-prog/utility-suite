@@ -71,7 +71,7 @@
   async function show(view) {
     st.view = view;
     document.querySelectorAll('#rail [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
-    try { await ({ overview, ads, calendar, analytics, connections, guide, settings })[view](); } catch (e) { $('#main').innerHTML = `<div class="wrap"><div class="note">${esc(e.message)}</div></div>`; }
+    try { await ({ overview, ads, calendar, inbox, analytics, connections, guide, settings })[view](); } catch (e) { $('#main').innerHTML = `<div class="wrap"><div class="note">${esc(e.message)}</div></div>`; }
   }
 
   // ---------- Overview ----------
@@ -636,6 +636,150 @@
     if ($('#del', m)) $('#del', m).onclick = (e) => { if (confirm('Delete this post?')) act(e.target, () => lumen.deletePost(p.id), () => 'Deleted'); };
   }
 
+  // ---------- Inbox (Messenger + Instagram DMs; nothing is sent until you press Approve & send) ----------
+  const IBP = { messenger: 'Messenger', instagram: 'Instagram' };
+  const ago = (iso) => { const s = (Date.now() - Date.parse(iso)) / 1000; if (s < 60) return 'now'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h'; if (s < 7 * 86400) return Math.floor(s / 86400) + 'd'; return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+  const left = (ms) => (ms >= 2 * 864e5 ? Math.floor(ms / 864e5) + ' days' : ms >= 3600e3 ? Math.floor(ms / 3600e3) + 'h' : Math.max(1, Math.floor(ms / 60e3)) + ' min');
+  const winText = (w) => !w ? '' : w.state === 'standard' ? `Reply window: ${left(w.msLeft)} left`
+    : w.state === 'human' ? `Past 24 hours: you can still reply for ${left(w.msLeft)} (sent with Meta’s Human Agent tag, which is allowed because you approve every reply)`
+    : 'Meta won’t allow a reply until they message again (it’s been more than 7 days).';
+  const ib = { platform: 'all', filter: 'all', sel: null, data: null, after: {}, timer: null, saveT: null };
+
+  async function inbox() {
+    const main = $('#main');
+    if (!st.ws) { main.innerHTML = '<div class="wrap empty">Create a workspace to begin.</div>'; return; }
+    const conns = await lumen.connections(st.ws);
+    if (!conns.some((c) => c.kind === 'meta-pages')) {
+      main.innerHTML = `<div class="wrap"><h1>Inbox</h1><p class="sub">Messenger and Instagram messages, with AI drafts you approve before anything is sent.</p>
+        <div class="card empty">Connect <b>Facebook &amp; Instagram posting</b> in Sources with a token that can read and send messages.<div class="row" style="justify-content:center;margin-top:14px"><button class="primary" id="ibGuide">Show me how</button><button class="soft" id="ibSrc">Open Sources</button></div></div></div>`;
+      $('#ibGuide').onclick = () => { st.guide = 'inbox'; show('guide'); }; $('#ibSrc').onclick = () => show('connections');
+      return;
+    }
+    main.innerHTML = `<div class="wrap wide"><div class="row between ibhead"><div><h1>Inbox</h1><p class="sub" id="ibSub">Loading conversations…</p></div>
+      <div class="row"><div class="seg" id="ibPlat">${[['all', 'All'], ['messenger', 'Messenger'], ['instagram', 'Instagram']].map(([k, v]) => `<button data-p="${k}" class="${ib.platform === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+        <div class="seg" id="ibFilt">${[['all', 'Everything'], ['waiting', 'Needs reply']].map(([k, v]) => `<button data-f="${k}" class="${ib.filter === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+        <button class="soft" id="ibNotes">Reply notes</button><button class="soft" id="ibSentLog">Sent</button><button class="soft" id="ibRefresh">Refresh</button></div></div>
+      <div id="ibWarn"></div>
+      <div class="ibwrap"><div class="card iblist" id="ibList"><div class="sub" style="margin:8px">Loading…</div></div><div class="card ibthread" id="ibThread"><div class="empty">Pick a conversation.</div></div></div></div>`;
+    $('#ibPlat').onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { ib.platform = b.dataset.p; ib.after = {}; ib.sel = null; inbox(); } };
+    $('#ibFilt').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { ib.filter = b.dataset.f; $('#ibFilt').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); drawIbList(); } };
+    $('#ibRefresh').onclick = () => loadIb(true, true);
+    $('#ibNotes').onclick = ibNotes; $('#ibSentLog').onclick = ibSentLog;
+    $('#ibList').onclick = (e) => {
+      const r = e.target.closest('[data-conv]'); if (r) { ib.sel = r.dataset.conv; drawIbList(); return openThread(); }
+      if (e.target.closest('#ibMore')) loadMore();
+    };
+    clearInterval(ib.timer); ib.timer = setInterval(() => { if (st.view === 'inbox' && document.visibilityState === 'visible') loadIb(true, false); else if (st.view !== 'inbox') clearInterval(ib.timer); }, 45000);
+    await loadIb(false, true);
+  }
+
+  async function loadIb(force, reopen) {
+    try {
+      const before = ib.data && ib.sel && (ib.data.items.find((c) => c.id === ib.sel) || {}).updated;
+      ib.data = await lumen.inboxList(st.ws, ib.platform, {}, force); ib.after = ib.data.next || {};
+      if (st.view !== 'inbox' || !$('#ibList')) return;
+      const p = ib.data.page;
+      $('#ibSub').textContent = `${p.name || 'Your Page'}${p.igUser ? ' · @' + p.igUser : ''}. Nothing is sent until you approve it.`;
+      $('#ibWarn').innerHTML = (ib.data.warnings || []).map((w) => `<div class="note">${esc(w)}</div>`).join('');
+      updateBadge(ib.data.items.filter((c) => c.lastFromCustomer && c.window && c.window.state !== 'closed').length);
+      drawIbList();
+      const now = ib.sel && (ib.data.items.find((c) => c.id === ib.sel) || {}).updated;
+      if (ib.sel && (reopen || now !== before)) openThread(true);
+    } catch (e) { if ($('#ibList')) { $('#ibList').innerHTML = `<div class="note" style="margin:8px">${esc(e.message)}</div>`; $('#ibSub').textContent = 'Could not load messages.'; } }
+  }
+
+  async function loadMore() {
+    try {
+      const r = await lumen.inboxList(st.ws, ib.platform, ib.after, true);
+      const seen = new Set(ib.data.items.map((c) => c.id));
+      ib.data.items.push(...r.items.filter((c) => !seen.has(c.id))); ib.after = r.next || {}; drawIbList();
+    } catch (e) { toast(e.message.slice(0, 160)); }
+  }
+
+  function drawIbList() {
+    if (!ib.data || !$('#ibList')) return;
+    const drafts = ib.data.drafts || {};
+    const items = ib.data.items.filter((c) => ib.filter === 'all' || (c.lastFromCustomer && c.window && c.window.state !== 'closed'));
+    $('#ibList').innerHTML = (items.map((c) => `<button class="ibrow ${c.id === ib.sel ? 'on' : ''}" data-conv="${esc(c.id)}">
+        <span class="ibp ${c.platform}" title="${IBP[c.platform]}">${c.platform === 'instagram' ? 'IG' : 'M'}</span>
+        <span class="ibn">${esc(c.customer.name)}</span><span class="ibt">${esc(ago(c.updated))}</span>
+        <span class="ibs">${esc(c.snippet)}</span>
+        <span class="ibb">${drafts[c.id] ? `<span class="pill new">${drafts[c.id].flag && drafts[c.id].flag.needsHuman ? 'Draft · check' : 'Draft'}</span>` : ''}${c.lastFromCustomer && c.window && c.window.state !== 'closed' ? `<span class="pill ${c.window.state === 'human' ? 'error' : 'ok'}">${c.window.state === 'human' ? 'Over 24h' : 'Needs reply'}</span>` : ''}</span></button>`).join('')
+      || `<div class="empty">${ib.filter === 'waiting' ? 'Nobody is waiting on a reply.' : 'No conversations yet.'}</div>`)
+      + (Object.keys(ib.after || {}).length ? '<button class="soft" id="ibMore" style="width:100%;margin-top:8px">Load more</button>' : '');
+  }
+
+  async function openThread(keepText) {
+    const box = $('#ibThread'), id = ib.sel, conv = ib.data.items.find((c) => c.id === id); if (!box || !conv) return;
+    const typed = keepText && $('#ibText') ? $('#ibText').value : null;
+    if (!keepText) box.innerHTML = '<div class="empty">Loading…</div>';
+    let t; try { t = await lumen.inboxThread(st.ws, id); } catch (e) { box.innerHTML = `<div class="note">${esc(e.message)}</div>`; return; }
+    if (ib.sel !== id) return;
+    const w = t.window, closed = w.state === 'closed', flag = t.draft && t.draft.flag;
+    const text = typed !== null ? typed : (t.draft ? t.draft.text : '');
+    box.innerHTML = `<div class="row between ibth"><div><h2 style="margin:0">${esc(t.customer.name)}</h2><span class="sub" style="margin:0;font-size:12px">${IBP[conv.platform]}</span></div>
+        <a href="#" data-open="${esc(ib.data.page.url)}" class="sub" style="margin:0;font-size:12px">Open in Meta ↗</a></div>
+      <div class="ibmsgs" id="ibMsgs">${t.messages.map((m) => `<div class="bub ${m.mine ? 'mine' : 'them'}"><div>${m.text ? esc(m.text) : '<i>Photo, sticker or story reply. Open in Meta to see it.</i>'}${m.text && m.attachment ? '<br><i>+ attachment</i>' : ''}</div><span>${esc(new Date(m.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span></div>`).join('') || '<div class="empty">No messages Meta can show (only the latest 20 are available).</div>'}</div>
+      <div class="ibwin ${w.state}">${esc(winText(w))}</div>
+      <fieldset class="ibcomp" ${closed ? 'disabled' : ''}>
+        <div class="row"><input id="ibInstr" placeholder="Note for the AI (optional), e.g. “offer a callback tomorrow”"><button class="soft" type="button" id="ibAi">Draft with AI</button></div>
+        <div id="ibFlag">${flag && flag.needsHuman ? `<div class="ibflag">Check before sending: ${esc(flag.reason || 'the AI could not answer this from your reply notes.')}</div>` : flag && flag.reason ? `<div class="sub" style="margin:6px 0 0;font-size:12px">${esc(flag.reason)}</div>` : ''}</div>
+        <textarea id="ibText" rows="5" placeholder="${closed ? 'Reply window closed.' : 'Write a reply, or draft one with AI and edit it.'}">${esc(text)}</textarea>
+        <div class="row between"><span class="sub" id="ibCnt" style="margin:0;font-size:12px"></span><div class="row"><button class="ghost" type="button" id="ibClear">Clear</button><button class="primary" type="button" id="ibSend">Approve &amp; send</button></div></div>
+      </fieldset>`;
+    const msgs = $('#ibMsgs'); msgs.scrollTop = 1e9;
+    const ta = $('#ibText');
+    const cnt = () => { const n = conv.platform === 'instagram' ? new TextEncoder().encode(ta.value).length : ta.value.length, max = conv.platform === 'instagram' ? 1000 : 2000; $('#ibCnt').textContent = `${ta.value.length} characters${n > max ? ' · too long for ' + IBP[conv.platform] : ''}`; };
+    cnt();
+    ta.oninput = () => { cnt(); clearTimeout(ib.saveT); ib.saveT = setTimeout(() => lumen.inboxSaveDraft(st.ws, id, ta.value).then(() => { if (ib.data.drafts) { if (ta.value.trim()) ib.data.drafts[id] = { text: ta.value, flag }; else delete ib.data.drafts[id]; drawIbList(); } }).catch(() => {}), 700); };
+    box.onclick = (e) => { const o = e.target.closest('[data-open]'); if (o) { e.preventDefault(); lumen.open(o.dataset.open); } };
+    $('#ibClear').onclick = () => { ta.value = ''; ta.oninput(); $('#ibFlag').innerHTML = ''; };
+    $('#ibAi').onclick = async () => {
+      const b = $('#ibAi'); b.disabled = true; b.textContent = 'Drafting…';
+      try {
+        const r = await lumen.inboxAiDraft(st.ws, { convId: id, platform: conv.platform, instruction: $('#ibInstr').value });
+        if (ib.sel !== id) return;
+        ta.value = r.reply; cnt();
+        $('#ibFlag').innerHTML = r.needsHuman ? `<div class="ibflag">Check before sending: ${esc(r.reason || 'the AI could not answer this from your reply notes.')}</div>` : r.reason ? `<div class="sub" style="margin:6px 0 0;font-size:12px">${esc(r.reason)}</div>` : '';
+        ib.data.drafts[id] = { text: r.reply, flag: { needsHuman: r.needsHuman, reason: r.reason } }; drawIbList();
+      } catch (err) { toast(err.message.slice(0, 180)); }
+      b.disabled = false; b.textContent = 'Draft with AI';
+    };
+    $('#ibSend').onclick = async () => {
+      const body = ta.value.trim(); if (!body) return toast('Write a reply first.');
+      const ok = await dialog({ title: 'Send this reply?', confirm: 'Send',
+        body: `<p style="margin:0 0 8px">To <b>${esc(t.customer.name)}</b> on ${IBP[conv.platform]}:</p><div class="ibquote">${esc(body)}</div>${w.state === 'human' ? '<p class="sub" style="margin:8px 0 0;font-size:12px">Their last message was over 24 hours ago, so this goes out with Meta’s Human Agent tag.</p>' : ''}` });
+      if (!ok) return;
+      const b = $('#ibSend'); b.disabled = true;
+      try {
+        await lumen.inboxSend(st.ws, { convId: id, platform: conv.platform, text: body, approved: true });
+        toast('Sent'); delete ib.data.drafts[id]; ta.value = '';
+        await loadIb(true, true);
+      } catch (err) { toast(err.message.slice(0, 200)); b.disabled = false; }
+    };
+  }
+
+  async function ibNotes() {
+    const cur = await lumen.inboxNotes(st.ws), m = $('#modal'); m.hidden = false;
+    m.innerHTML = `<div class="sheet" role="dialog" aria-label="Reply notes"><div class="row between"><h2>Reply notes</h2><button class="ghost" id="nClose" aria-label="Close">✕</button></div>
+      <p class="sub" style="margin:0 0 10px">The AI drafts replies only from these notes and the conversation, and flags anything they don’t cover. Keep them factual: plans and prices, where you offer service, hours, how to sign up, who handles billing or outages, links, and the tone you want.</p>
+      <textarea id="nText" rows="16" placeholder="Plans: …&#10;Service areas: …&#10;Sign up: https://…&#10;Hours: …&#10;Outages and billing: ask for their account address and pass to the support team.&#10;Tone: friendly, short, sign off with the first name of whoever is replying.">${esc(cur)}</textarea>
+      <div class="row end" style="margin-top:12px"><span class="grow"></span><button class="soft" id="nCancel">Cancel</button><button class="primary" id="nSave">Save</button></div></div>`;
+    const close = () => { m.hidden = true; m.innerHTML = ''; };
+    $('#nClose', m).onclick = close; $('#nCancel', m).onclick = close; m.onclick = (e) => { if (e.target === m) close(); };
+    $('#nSave', m).onclick = async () => { try { await lumen.inboxSetNotes(st.ws, $('#nText', m).value); toast('Reply notes saved'); close(); } catch (e) { toast(e.message); } };
+  }
+
+  async function ibSentLog() {
+    const rows = await lumen.inboxSent(st.ws), m = $('#modal'); m.hidden = false;
+    m.innerHTML = `<div class="sheet" role="dialog" aria-label="Sent replies"><div class="row between"><h2>Sent from Lumen</h2><button class="ghost" id="sClose" aria-label="Close">✕</button></div>
+      ${rows.length ? rows.map((r) => `<div class="ibsent"><div class="row between"><b>${esc(r.recipient_name || 'Someone')} · ${esc(IBP[r.platform] || r.platform)}</b><span class="sub" style="margin:0;font-size:12px">${esc(new Date(r.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}${r.tag ? ' · Human Agent tag' : ''}</span></div><div>${esc(r.text)}</div>${r.ok ? '' : `<div class="err">Not sent: ${esc(r.error || '')}</div>`}</div>`).join('') : '<div class="empty">Nothing sent from Lumen yet.</div>'}</div>`;
+    const close = () => { m.hidden = true; m.innerHTML = ''; };
+    $('#sClose', m).onclick = close; m.onclick = (e) => { if (e.target === m) close(); };
+  }
+
+  function updateBadge(n) { const b = $('#ibBadge'); if (!b) return; b.textContent = n > 9 ? '9+' : String(n); b.hidden = !n; }
+
   // ---------- Ads manager ----------
   const EFF = { ACTIVE: 'Active', PAUSED: 'Paused', CAMPAIGN_PAUSED: 'Campaign paused', ADSET_PAUSED: 'Ad set paused', WITH_ISSUES: 'Has issues', DISAPPROVED: 'Not approved', PENDING_REVIEW: 'In review', IN_PROCESS: 'Processing', ARCHIVED: 'Archived' };
   const effClass = (e) => (e === 'ACTIVE' ? 'ok' : ['WITH_ISSUES', 'DISAPPROVED'].includes(e) ? 'error' : 'new');
@@ -981,9 +1125,10 @@
     st.busy = false;
   };
 
-  $('#ws').onchange = async (e) => { st.ws = e.target.value; await lumen.setActive(st.ws); st.chat = []; $('#askLog').innerHTML = ''; show(st.view); };
+  $('#ws').onchange = async (e) => { st.ws = e.target.value; ib.sel = null; ib.data = null; updateBadge(0); await lumen.setActive(st.ws); st.chat = []; $('#askLog').innerHTML = ''; show(st.view); };
   document.querySelectorAll('#rail [data-view]').forEach((b) => b.onclick = () => show(b.dataset.view));
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (st.view === 'overview' && st.sum) Charts.daily($('#chart'), st.sum.series, fmt); }, 120); });
+  if (window.lumen.onInbox) lumen.onInbox((d) => { if (d.ws === st.ws) updateBadge(d.waiting); });
   if (window.lumen.onPostsChanged) lumen.onPostsChanged(() => { if (st.view === 'calendar' && $('#modal').hidden) calendar(); });
   init().catch((e) => { $('#main').textContent = e.message; });
 })();

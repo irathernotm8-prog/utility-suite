@@ -10,6 +10,7 @@ const publisher = require('./publisher');
 const { makePosts } = require('./posts');
 const adsApi = require('./ads');
 const { makeAds } = require('./adsmgr');
+const inboxApi = require('./inbox');
 
 if (process.env.LUMEN_USER_DATA) app.setPath('userData', process.env.LUMEN_USER_DATA);
 if (!app.requestSingleInstanceLock()) { app.quit(); }
@@ -90,6 +91,26 @@ async function runTick() {
   catch (e) { console.error('scheduler:', e.message); } finally { ticking = false; }
 }
 
+// ---- inbox: Messenger + Instagram DMs. Replies are sent only from the "Approve & send" button, never automatically ----
+const ctxCache = new Map(), listCache = new Map();
+async function pageCtx(ws, force) {
+  const hit = ctxCache.get(ws); if (!force && hit && Date.now() - hit.at < 10 * 60e3) return hit.ctx;
+  const ctx = await publisher.pageContext(cfgFor(ws), fetch); ctxCache.set(ws, { at: Date.now(), ctx }); return ctx;
+}
+const aiCfg = () => ({ provider: S.getSetting('aiProvider', 'anthropic'), key: getKey('anthropic'), model: S.getSetting('model', ai.DEFAULT_MODEL), cliModel: S.getSetting('cliModel', '') });
+let inboxNextPoll = 0;
+async function pollInbox() {
+  const ws = S && S.getSetting('activeWorkspace'); if (!ws || Date.now() < inboxNextPoll) return;
+  if (!S.connections(ws).some((c) => c.kind === 'meta-pages')) return;
+  try {
+    const ctx = await pageCtx(ws), r = await inboxApi.inbox(ctx, fetch);
+    listCache.set(ws + '|all|{}', { at: Date.now(), data: r });
+    const waiting = r.items.filter((c) => c.lastFromCustomer && c.window && c.window.state !== 'closed').length;
+    inboxNextPoll = Date.now() + 2 * 60e3;
+    if (win && !win.isDestroyed()) win.webContents.send('lumen:inbox', { ws, waiting });
+  } catch (_) { inboxNextPoll = Date.now() + 15 * 60e3; }
+}
+
 // ---- sync ----
 async function syncConnection(id, days = 90) {
   const c = S.connection(id);
@@ -158,7 +179,7 @@ function registerIpc() {
       today: localToday(), budgetCap: S.getSetting('budgetCap', 500)
     };
   });
-  h('setActive', (id) => S.setSetting('activeWorkspace', id));
+  h('setActive', (id) => { S.setSetting('activeWorkspace', id); inboxNextPoll = 0; setTimeout(pollInbox, 500); });
   h('summary', (ws, from, to) => S.summary(ws, from, to));
   h('workspace:add', (name) => { const id = S.addWorkspace(String(name || 'Untitled').trim() || 'Untitled'); S.setSetting('activeWorkspace', id); return id; });
   h('workspace:rename', (id, name) => S.renameWorkspace(id, String(name).trim()));
@@ -174,13 +195,14 @@ function registerIpc() {
   });
   h('connection:update', (id, label, cfg) => {
     const c = S.connection(id); if (!c) throw new Error('Connection not found.');
+    ctxCache.delete(c.workspace_id); inboxNextPoll = 0;
     const merged = { ...c.config };
     for (const [k, v] of Object.entries(cfg || {})) {
       if (secretKeys(c.kind).includes(k)) { if (v) merged[k] = seal(String(v).trim()); } else merged[k] = v;
     }
     S.updateConnection(id, { label: label || c.label, config: merged, status: 'new' });
   });
-  h('connection:remove', (id) => S.removeConnection(id));
+  h('connection:remove', (id) => { const c = S.connection(id); if (c) ctxCache.delete(c.workspace_id); S.removeConnection(id); });
   h('connection:test', async (id) => { const c = S.connection(id); return connectors.get(c.kind).test(await resolveConfig(c)); });
   h('connection:sync', (id, days) => syncConnection(id, days || 90));
 
@@ -268,6 +290,39 @@ function registerIpc() {
     brief: d.brief, platforms: d.platforms, tone: d.tone, workspace: (S.workspaces().find((w) => w.id === d.ws) || {}).name
   }));
 
+  // Inbox
+  h('inbox:list', async (ws, platform = 'all', after = {}, force) => {
+    const ctx = await pageCtx(ws), key = ws + '|' + platform + '|' + JSON.stringify(after || {}), hit = listCache.get(key);
+    const data = !force && hit && Date.now() - hit.at < 30e3 ? hit.data : await inboxApi.inbox(ctx, fetch, { platform, after: after || {} });
+    listCache.set(key, { at: Date.now(), data });
+    return { ...data, drafts: S.inboxDrafts(ws), page: { name: ctx.name, igUser: ctx.igUser, hasInstagram: !!ctx.igId, url: inboxApi.inboxUrl(ctx) } };
+  });
+  h('inbox:thread', async (ws, convId) => ({ ...(await inboxApi.thread(await pageCtx(ws), String(convId), fetch)), draft: S.inboxDrafts(ws)[convId] || null }));
+  h('inbox:saveDraft', (ws, convId, text) => S.saveInboxDraft(ws, String(convId), String(text || '')));
+  h('inbox:aiDraft', async (ws, d) => {
+    const ctx = await pageCtx(ws), t = await inboxApi.thread(ctx, String(d.convId), fetch);
+    const r = await ai.replyDraft({ ...aiCfg(), messages: t.messages, customer: t.customer.name, platform: d.platform, notes: S.getSetting('inbox.notes.' + ws, ''), business: ctx.name, instruction: d.instruction });
+    S.saveInboxDraft(ws, String(d.convId), r.reply, { needsHuman: r.needsHuman, reason: r.reason, ai: true });
+    return r;
+  });
+  h('inbox:send', async (ws, d) => {
+    if (!d || d.approved !== true) throw new Error('Replies are only sent after you approve them.');
+    const ctx = await pageCtx(ws), convId = String(d.convId);
+    const t = await inboxApi.thread(ctx, convId, fetch); // fresh: re-checks the reply window and who we are replying to
+    if (!t.customer.id) throw new Error('Could not tell who to reply to in this conversation.');
+    const entry = { conv_id: convId, platform: d.platform, recipient_id: t.customer.id, recipient_name: t.customer.name, text: String(d.text || '') };
+    try {
+      const r = await inboxApi.sendReply(ctx, { platform: d.platform, recipientId: t.customer.id, text: d.text, lastCustomerAt: t.lastCustomerAt }, fetch);
+      S.logInboxSend(ws, { ...entry, text: r.text, tag: r.tag, message_id: r.messageId });
+      S.saveInboxDraft(ws, convId, '');
+      for (const k of listCache.keys()) if (k.startsWith(ws + '|')) listCache.delete(k);
+      return r;
+    } catch (e) { S.logInboxSend(ws, { ...entry, ok: false, error: String(e.message || e) }); throw e; }
+  });
+  h('inbox:notes', (ws) => S.getSetting('inbox.notes.' + ws, ''));
+  h('inbox:setNotes', (ws, text) => S.setSetting('inbox.notes.' + ws, String(text || '').slice(0, 20000)));
+  h('inbox:sent', (ws) => S.inboxSent(ws));
+
   h('analytics', (ws, from, to) => ({
     ga4: S.seriesSummary(ws, 'ga4', from, to), youtube: S.seriesSummary(ws, 'youtube', from, to),
     snapshots: S.snapshots(ws).map((x) => ({ source: x.source, key: x.key, name: x.name, fetched_at: x.fetched_at, ...x.payload }))
@@ -310,6 +365,7 @@ app.whenReady().then(() => {
   registerIpc();
   createWindow();
   setTimeout(runTick, 4000); setInterval(runTick, 60 * 1000);
+  setTimeout(pollInbox, 8000); setInterval(pollInbox, 60 * 1000);
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

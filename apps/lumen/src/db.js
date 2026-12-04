@@ -36,6 +36,12 @@ function open(file) {
       id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, workspace_id TEXT NOT NULL, action TEXT NOT NULL, kind TEXT, target_id TEXT, target_name TEXT,
       before TEXT, after TEXT, ok INTEGER NOT NULL DEFAULT 1, error TEXT, reverted INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS audit_ws ON audit (workspace_id, id);
+    CREATE TABLE IF NOT EXISTS inbox_drafts (
+      conv_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', flag TEXT, updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS inbox_sent (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, workspace_id TEXT NOT NULL, conv_id TEXT NOT NULL, platform TEXT NOT NULL,
+      recipient_id TEXT, recipient_name TEXT, text TEXT NOT NULL, tag TEXT, message_id TEXT, ok INTEGER NOT NULL DEFAULT 1, error TEXT);
+    CREATE INDEX IF NOT EXISTS inbox_sent_ws ON inbox_sent (workspace_id, id);
     CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);
   `);
   return db;
@@ -68,7 +74,7 @@ function store(db) {
     renameWorkspace(id, name) { run('UPDATE workspaces SET name=? WHERE id=?', name, id); },
     removeWorkspace(id) {
       db.exec('BEGIN');
-      try { run('DELETE FROM audit WHERE workspace_id=?', id); run('DELETE FROM posts WHERE workspace_id=?', id); run('DELETE FROM series WHERE workspace_id=?', id); run('DELETE FROM snapshots WHERE workspace_id=?', id); run('DELETE FROM facts WHERE workspace_id=?', id); run('DELETE FROM connections WHERE workspace_id=?', id); run('DELETE FROM workspaces WHERE id=?', id); db.exec('COMMIT'); }
+      try { run('DELETE FROM inbox_drafts WHERE workspace_id=?', id); run('DELETE FROM inbox_sent WHERE workspace_id=?', id); run('DELETE FROM audit WHERE workspace_id=?', id); run('DELETE FROM posts WHERE workspace_id=?', id); run('DELETE FROM series WHERE workspace_id=?', id); run('DELETE FROM snapshots WHERE workspace_id=?', id); run('DELETE FROM facts WHERE workspace_id=?', id); run('DELETE FROM connections WHERE workspace_id=?', id); run('DELETE FROM workspaces WHERE id=?', id); db.exec('COMMIT'); }
       catch (e) { db.exec('ROLLBACK'); throw e; }
     },
 
@@ -155,6 +161,19 @@ function store(db) {
       return this.post(id);
     },
     deletePost(id) { run('DELETE FROM posts WHERE id=?', id); },
+
+    // ---- inbox: reply drafts (one per conversation) and a log of every reply sent through Lumen ----
+    inboxDrafts: (ws) => Object.fromEntries(q('SELECT * FROM inbox_drafts WHERE workspace_id=?', ws).map((r) => [r.conv_id, { text: r.text, flag: r.flag ? JSON.parse(r.flag) : null, updated_at: r.updated_at }])),
+    saveInboxDraft(ws, convId, text, flag = null) {
+      if (!String(text || '').trim()) { run('DELETE FROM inbox_drafts WHERE conv_id=?', convId); return; }
+      run(`INSERT INTO inbox_drafts (conv_id,workspace_id,text,flag,updated_at) VALUES (?,?,?,?,?)
+        ON CONFLICT(conv_id) DO UPDATE SET text=excluded.text, flag=excluded.flag, updated_at=excluded.updated_at`, convId, ws, String(text), flag ? JSON.stringify(flag) : null, new Date().toISOString());
+    },
+    logInboxSend(ws, e) {
+      run('INSERT INTO inbox_sent (ts,workspace_id,conv_id,platform,recipient_id,recipient_name,text,tag,message_id,ok,error) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        new Date().toISOString(), ws, e.conv_id, e.platform, e.recipient_id || null, e.recipient_name || null, e.text, e.tag || null, e.message_id || null, e.ok === false ? 0 : 1, e.error || null);
+    },
+    inboxSent: (ws, limit = 100) => q('SELECT * FROM inbox_sent WHERE workspace_id=? ORDER BY id DESC LIMIT ?', ws, limit).map((r) => ({ ...r, ok: !!r.ok })),
 
     // Everything the dashboard needs for one window, plus the window just before it for deltas.
     summary(ws, from, to, sources = AD_SOURCES) {

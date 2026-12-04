@@ -2,6 +2,7 @@
 
 What changed in each app, newest first. Lines with a note after the dash show up as "What's new" in Utility Hub.
 
+- 2026-12-04 16:05 — **Lumen 0.8.0** — Inbox: your Page's Messenger and Instagram messages in one place, with AI reply drafts from your own Reply notes. Nothing is ever sent until you press Approve & send and confirm. Shows each conversation's reply window (24 hours, then 7 days with Meta's Human Agent tag), flags questions the AI can't answer, saves drafts as you type, and logs every reply sent. Needs messaging permissions on the posting token (Guide → Inbox).
 - 2026-12-03 20:35 — **Slipway 0.1.0** — First release: publish from any Mac with checks before every publish (newest source, one publisher at a time, no reused versions)
 - 2026-12-02 22:39 — **Touchline 0.2.2** — Fix: FotMob now requires signed requests; keys are read from fotmob.com and refresh automatically
 - 2026-11-23 17:20 — **Mural 0.3.0** — Widgets work without Mural's wallpaper: keep your normal wallpaper or Wallpaper Engine and still have Mural's widgets on top (separate switches for the live wallpaper and the widgets, on the Widgets page, Library, Settings and the menu-bar/tray menu). Widgets now snap to a grid laid over the usable part of the screen — Small, Medium or Large cells, or Off — with whole-cell sizes, even gaps and no overlaps; while arranging you see the grid and a ghost of where a widget will land, and a dropped widget takes the nearest free cells.

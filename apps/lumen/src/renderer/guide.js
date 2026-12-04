@@ -43,6 +43,17 @@ window.GUIDE = [
       ['Safety', 'Nothing posts without you pressing Schedule or Post now (Post now asks to confirm). The AI only drafts captions for you to edit; it never posts. Scheduled posts can be unscheduled any time, which cancels them with Meta.'],
       ['Not included yet', 'Videos, Stories, Reels, carousels and editing posts after they are published.']
     ] },
+  { id: 'inbox', title: 'Inbox (Messenger + Instagram DMs)', intro: 'The Inbox tab shows your Page’s Messenger and Instagram conversations and lets the AI draft replies. Nothing is ever sent until you read it and press Approve & send.',
+    steps: [
+      ['Add messaging permissions', 'It uses the same “Facebook & Instagram posting” source. Meta Business Settings → System users → your Lumen user → make sure the Page has the Messages (or Full control) task, then Generate new token and tick pages_messaging, pages_manage_metadata, pages_read_engagement, pages_show_list, instagram_basic and instagram_manage_messages, plus the posting ones you already use.', 'https://business.facebook.com/settings/system-users'],
+      ['Paste the new token', 'Sources → Facebook & Instagram posting → Edit → paste the token → Save. Your posting keeps working with the new token.'],
+      ['Let Instagram share messages', 'In the Instagram app: Settings → Messages and story replies → Message controls → Connected tools → turn on Allow access to messages. Without it, Instagram conversations stay empty.'],
+      ['Write your reply notes', 'Inbox → Reply notes. The AI only uses these notes and the conversation: plans and prices, service areas, hours, sign-up links, who handles billing and outages, and your tone. When the notes don’t cover a question, it writes a holding reply and flags it for you.'],
+      ['Reply', 'Pick a conversation, press Draft with AI (add a note like “offer a callback” if you want), edit the text, then Approve & send. Lumen shows exactly what will go out and to whom before it sends. Drafts are saved as you type.'],
+      ['Meta’s reply windows', 'You can reply within 24 hours of their last message. From 24 hours to 7 days, Lumen sends with Meta’s Human Agent tag, which Meta allows because a person approves every reply. After 7 days Meta blocks replies until they message again; Lumen shows this on each conversation.'],
+      ['What you’ll see', 'Meta only shares the latest 20 messages of each conversation, and photos, stickers and story replies show as a placeholder (Open in Meta shows them). Lumen checks for new messages every couple of minutes while it is open; the red number on Inbox counts people waiting on a reply.'],
+      ['Sent log', 'Inbox → Sent lists every reply sent from Lumen, including any Meta refused and why.']
+    ] },
   { id: 'google', title: 'Google sign-in (Analytics, Ads, YouTube)', intro: 'One Google sign-in powers all three. You create a small private “OAuth client” once; it takes about ten minutes and never costs anything.',
     steps: [
       ['Make a Cloud project', 'console.cloud.google.com → New project (name it Lumen).', 'https://console.cloud.google.com/projectcreate'],

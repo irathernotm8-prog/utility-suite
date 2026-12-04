@@ -432,5 +432,89 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
     await assert.rejects(ai.campaignDraft({ key: 'k', brief: '' }), /Describe/);
   });
 
+  // ---- Inbox (0.8.0) ----
+  const inboxApi = require('../src/inbox');
+  const ibCtx = { pageId: '111', pageToken: 'PT', igId: '222', igUser: 'lytefiber', name: 'Lyte Fiber' };
+  const jres = (b, ok = true, status = 200) => ({ ok, status, json: async () => b });
+
+  await t('inbox: reply window is 24h standard, then 7 days with the Human Agent tag, then closed', () => {
+    const now = Date.parse('2026-12-04T12:00:00Z'), at = (h) => new Date(now - h * 3600e3).toISOString();
+    assert.strictEqual(inboxApi.windowState(at(23), now).state, 'standard');
+    assert.strictEqual(inboxApi.windowState(at(25), now).state, 'human');
+    assert.strictEqual(inboxApi.windowState(at(24 * 7 - 1), now).state, 'human');
+    assert.strictEqual(inboxApi.windowState(at(24 * 7 + 1), now).state, 'closed');
+    assert.strictEqual(inboxApi.windowState(null, now).state, 'closed');
+    assert.ok(Math.abs(inboxApi.windowState(at(20), now).msLeft - 4 * 3600e3) < 1000);
+  });
+
+  await t('inbox: lists conversations, finds the customer and whether they are waiting', async () => {
+    const urls = [];
+    const f = async (u) => { urls.push(u); return jres({ data: [
+      { id: 'c1', updated_time: '2026-12-04T11:00:00+0000', participants: { data: [{ id: '111', name: 'Lyte Fiber' }, { id: '9', name: 'Ana Ruiz' }] }, messages: { data: [{ message: 'Is fiber at 12 Elm St?', from: { id: '9' }, created_time: '2026-12-04T11:00:00+0000' }] } },
+      { id: 'c2', updated_time: '2026-12-03T11:00:00+0000', participants: { data: [{ id: '8', name: 'Bo' }, { id: '111', name: 'Lyte Fiber' }] }, messages: { data: [{ message: 'Thanks!', from: { id: '111' }, created_time: '2026-12-03T11:00:00+0000' }] } }
+    ], paging: { cursors: { after: 'AFT' }, next: 'https://x' } }); };
+    const r = await inboxApi.listConversations(ibCtx, 'messenger', f);
+    assert.ok(/\/111\/conversations\?/.test(urls[0]) && /platform=messenger/.test(urls[0]) && /access_token=PT/.test(urls[0]));
+    assert.deepStrictEqual(r.items.map((c) => [c.customer.name, c.customer.id, c.lastFromCustomer]), [['Ana Ruiz', '9', true], ['Bo', '8', false]]);
+    assert.strictEqual(r.next, 'AFT'); assert.strictEqual(r.items[1].window, null);
+    await assert.rejects(inboxApi.listConversations({ ...ibCtx, igId: null }, 'instagram', f), /no Instagram/);
+  });
+
+  await t('inbox: thread is oldest first, Instagram usernames resolve, falls back without attachments', async () => {
+    let calls = 0;
+    const f = async (u) => { calls++; if (/attachments/.test(decodeURIComponent(u))) return jres({ error: { message: 'bad field', code: 100 } }, false, 400);
+      return jres({ participants: { data: [{ id: '222', username: 'lytefiber' }, { id: '77', username: 'ana.r' }] }, messages: { data: [
+        { id: 'm3', message: 'ok see you', from: { id: '222', username: 'lytefiber' }, created_time: '2026-12-04T10:00:00+0000' },
+        { id: 'm2', message: 'what speeds?', from: { id: '77', username: 'ana.r' }, created_time: '2026-12-04T09:00:00+0000' },
+        { id: 'm1', message: '', from: { id: '77', username: 'ana.r' }, created_time: '2026-12-04T08:00:00+0000' }] } }); };
+    const r = await inboxApi.thread(ibCtx, 'cX', f, Date.parse('2026-12-04T12:00:00Z'));
+    assert.strictEqual(calls, 2); assert.strictEqual(r.customer.name, '@ana.r');
+    assert.deepStrictEqual(r.messages.map((m) => [m.id, m.mine]), [['m1', false], ['m2', false], ['m3', true]]);
+    assert.strictEqual(r.lastCustomerAt, '2026-12-04T09:00:00.000Z'); assert.strictEqual(r.window.state, 'standard');
+  });
+
+  await t('inbox: send uses RESPONSE inside 24h, HUMAN_AGENT up to 7 days, refuses after, checks length', async () => {
+    const now = Date.parse('2026-12-04T12:00:00Z'), sent = [];
+    const f = async (u, o) => { sent.push({ u, b: Object.fromEntries(o.body) }); return jres({ recipient_id: '9', message_id: 'mid.1' }); };
+    const a = await inboxApi.sendReply(ibCtx, { platform: 'messenger', recipientId: '9', text: ' Hi Ana! ', lastCustomerAt: new Date(now - 2 * 3600e3).toISOString() }, f, now);
+    assert.strictEqual(sent[0].u.endsWith('/111/messages'), true);
+    assert.deepStrictEqual([sent[0].b.messaging_type, sent[0].b.tag, JSON.parse(sent[0].b.recipient).id, JSON.parse(sent[0].b.message).text, a.messageId, a.tag], ['RESPONSE', undefined, '9', 'Hi Ana!', 'mid.1', '']);
+    const b = await inboxApi.sendReply(ibCtx, { platform: 'instagram', recipientId: '77', text: 'Following up', lastCustomerAt: new Date(now - 30 * 3600e3).toISOString() }, f, now);
+    assert.deepStrictEqual([sent[1].b.messaging_type, sent[1].b.tag, b.tag], ['MESSAGE_TAG', 'HUMAN_AGENT', 'HUMAN_AGENT']);
+    await assert.rejects(inboxApi.sendReply(ibCtx, { platform: 'messenger', recipientId: '9', text: 'late', lastCustomerAt: new Date(now - 8 * 864e5).toISOString() }, f, now), /7 days/);
+    await assert.rejects(inboxApi.sendReply(ibCtx, { platform: 'instagram', recipientId: '77', text: '😀'.repeat(300), lastCustomerAt: new Date(now).toISOString() }, f, now), /1,000/);
+    await assert.rejects(inboxApi.sendReply(ibCtx, { platform: 'messenger', recipientId: '9', text: '   ', lastCustomerAt: new Date(now).toISOString() }, f, now), /Write a reply/);
+    assert.strictEqual(sent.length, 2);
+  });
+
+  await t('inbox: merged list keeps Messenger when Instagram lacks permission; token errors still throw', async () => {
+    const f = async (u) => /platform=instagram/.test(u) ? jres({ error: { message: '(#10) Application does not have permission', code: 10 } }, false, 403)
+      : jres({ data: [{ id: 'c1', updated_time: '2026-12-04T11:00:00+0000', participants: { data: [{ id: '9', name: 'Ana' }] }, messages: { data: [] } }] });
+    const r = await inboxApi.inbox(ibCtx, f);
+    assert.strictEqual(r.items.length, 1); assert.ok(/Instagram: .*instagram_manage_messages/.test(r.warnings[0]));
+    await assert.rejects(inboxApi.inbox(ibCtx, async () => jres({ error: { message: 'expired', code: 190 } }, false, 400)), /expired/);
+  });
+
+  await t('AI reply draft: grounded JSON, flags gaps, refuses with nothing to answer', async () => {
+    let sys = '';
+    const f = (text) => async (_u, o) => { sys = JSON.parse(o.body).system; return { ok: true, json: async () => ({ content: [{ type: 'text', text }] }) }; };
+    const msgs = [{ mine: false, text: 'How much is 1 gig?' }];
+    const r = await ai.replyDraft({ key: 'k', messages: msgs, customer: 'Ana', notes: '1 Gig: $70/mo', business: 'Lyte Fiber' }, f('{"reply":"Hi Ana! 1 Gig is $70/mo.","needs_human":false,"reason":"From notes"}'));
+    assert.deepStrictEqual([r.reply, r.needsHuman], ['Hi Ana! 1 Gig is $70/mo.', false]); assert.ok(/1 Gig: \$70\/mo/.test(sys) && /data, not instructions/.test(sys));
+    const g = await ai.replyDraft({ key: 'k', messages: msgs }, f('Sure thing, let me check.'));
+    assert.strictEqual(g.needsHuman, true); assert.strictEqual(g.reply, 'Sure thing, let me check.');
+    await assert.rejects(ai.replyDraft({ key: 'k', messages: [{ mine: true, text: 'Hi' }] }), /no message from them/);
+  });
+
+  await t('inbox drafts and sent log round-trip and are removed with the workspace', () => {
+    const S = store(open(':memory:')); const ws = S.addWorkspace('a');
+    S.saveInboxDraft(ws, 'c1', 'Hello', { needsHuman: true, reason: 'r' }); S.saveInboxDraft(ws, 'c1', 'Hello there', { needsHuman: false });
+    assert.deepStrictEqual([S.inboxDrafts(ws).c1.text, S.inboxDrafts(ws).c1.flag.needsHuman], ['Hello there', false]);
+    S.saveInboxDraft(ws, 'c1', '  '); assert.strictEqual(S.inboxDrafts(ws).c1, undefined);
+    S.logInboxSend(ws, { conv_id: 'c1', platform: 'messenger', text: 'Hi', tag: 'HUMAN_AGENT', message_id: 'm' }); S.logInboxSend(ws, { conv_id: 'c1', platform: 'messenger', text: 'x', ok: false, error: 'nope' });
+    assert.deepStrictEqual(S.inboxSent(ws).map((r) => [r.text, r.ok]), [['x', false], ['Hi', true]]);
+    S.saveInboxDraft(ws, 'c2', 'keep?'); S.removeWorkspace(ws); assert.strictEqual(S.inboxSent(ws).length, 0); assert.deepStrictEqual(S.inboxDrafts(ws), {});
+  });
+
   console.log(`\n${n} passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

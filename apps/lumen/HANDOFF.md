@@ -1,6 +1,6 @@
 # Lumen — handoff
 
-**What it is:** Electron (Mac + Windows) personal ads and analytics dashboard, part of the Utility Package. v0.3.0.
+**What it is:** Electron (Mac + Windows) personal ads and analytics dashboard, part of the Utility Package. v0.8.0.
 
 ## State at first commit
 - Built and unit-tested in a Linux VM on Node 22 (6 tests, `npm test`). The Electron window has NOT been launched yet.
@@ -98,3 +98,24 @@ Ad management (approval queue, paused drafts, budget/pause), videos/Reels/Storie
 - Top ads can be ranked by 16 metrics (clicks, CPC, CTR, CPM, cost/result…); lower-is-better metrics ignore ads under 500 impressions.
 - Live GA4 reports do not depend on Sync. Needs the Google sign-in (analytics.readonly) already used by the GA4 source.
 - Unverified live: GA4 dimension/metric combinations (`city,region`, `sessionDefaultChannelGroup,newVsReturning`, key-event metric filter), revenue shown in $ regardless of property currency.
+
+## 0.8.0 (Inbox: Messenger + Instagram DMs, approve before send)
+- New **Inbox** tab (rail, between Calendar and Analytics) with a red badge counting people waiting on a reply. Conversation list (All / Messenger / Instagram, Everything / Needs reply, Load more), thread view, composer, "Open in Meta ↗" to Business Suite's inbox.
+- **Nothing is ever sent automatically.** The only send path is the "Approve & send" button → a confirm sheet showing the recipient and exact text → `inbox:send`, which refuses unless `approved: true`. AI only fills the text box. No scheduler, poller or plugin can send.
+- `src/inbox.js` (Graph API, injected fetch): `GET /{page}/conversations?platform=messenger|instagram` (fields `participants,updated_time,messages.limit(1){…}`), `GET /{conversation}?fields=participants,messages.limit(20){…}` (Meta only returns details of the latest 20; retries without `attachments` if that field is rejected), `POST /{page}/messages`.
+- Reply windows (`windowState`): under 24h after the customer's last message → `messaging_type=RESPONSE`; 24h–7 days → `MESSAGE_TAG` + `HUMAN_AGENT` (allowed because a person approves every reply); after 7 days Lumen refuses and the composer is disabled. `inbox:send` re-reads the thread right before sending, so the window and recipient are always fresh. Length checks: Messenger 2,000 characters, Instagram 1,000 UTF-8 bytes.
+- AI drafts (`ai.replyDraft`): uses the workspace's **Reply notes** (Inbox → Reply notes, setting `inbox.notes.<ws>`) and the last 12 messages only; returns `{reply, needsHuman, reason}`. Flags anything the notes don't cover, plus billing, outages, cancellations, complaints. Customer text is treated as untrusted data in the prompt. Works with all three AI providers (API key, Claude CLI, Codex CLI). Optional per-draft "note for the AI".
+- Storage: `inbox_drafts` (one draft per conversation, autosaved as you type) and `inbox_sent` (every send, including refused ones with Meta's error); both removed with the workspace. Inbox → Sent shows the log.
+- Background check every 2 minutes for the active workspace while Lumen is open (15 min back-off after an error); list cache 30 s, Page context cache 10 min (cleared when a source is edited).
+- Token: the existing "Facebook & Instagram posting" source, re-generated with `pages_messaging`, `pages_manage_metadata`, `instagram_manage_messages` added (Guide → Inbox). The system user needs the Messages task on the Page, and the Instagram account needs Settings → Messages and story replies → Message controls → Connected tools → Allow access to messages.
+- 7 new tests (36 total). UI checked in a mocked browser (dark and light, confirm sheet, closed window).
+
+## Unverified in 0.8.0
+- Every live messaging call. Test by messaging the Page from a personal account, then reply from Lumen (Messenger first, then Instagram).
+- Whether HUMAN_AGENT sends need the Human Agent feature approved in App Review for this app; in Development mode with your own Page it may just work. If Meta rejects tagged sends, replies within 24h still work.
+- `messages.limit(1){…}` nested field on the Instagram conversations list, and IG participants returning `username`.
+- Business Suite inbox deep link (`/latest/inbox/all?asset_id=`).
+- Not supported: photos/attachments in replies, story replies content, comments (only DMs), webhooks (Lumen must be open to notice new messages), Click-to-Messenger ads' longer 7-day standard window (treated as the normal 24h + Human Agent).
+
+## Next
+Claude/Codex plugin (MCP) that can read the inbox and write drafts into Lumen for approval (never send); saved reply snippets; comment replies.

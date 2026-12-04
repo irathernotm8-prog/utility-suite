@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('lumen', {
   posts: call('posts'), savePost: call('post:save'), schedulePost: call('post:schedule'), publishPostNow: call('post:publishNow'), unschedulePost: call('post:unschedule'), deletePost: call('post:delete'),
   adsTree: call('ads:tree'), adsChange: call('ads:change'), adsCopy: call('ads:copy'), adsInsights: call('ads:insights'), adsOrganic: call('ads:organic'), ga4Report: call('ga4:report'), adsCreative: call('ads:creative'), adsPreview: call('ads:preview'), adsEditCreative: call('ads:editCreative'), adsCreate: call('ads:create'), adsGeo: call('ads:geo'), adsAudit: call('ads:audit'), adsRevert: call('ads:revert'), adsDefaults: call('ads:defaults'), adsAiDraft: call('ads:aiDraft'), setBudgetCap: call('settings:budgetCap'),
   pickMedia: call('media:pick'), mediaThumb: call('media:thumb'), draftCaptions: call('ai:draft'),
+  inboxList: call('inbox:list'), inboxThread: call('inbox:thread'), inboxSaveDraft: call('inbox:saveDraft'), inboxAiDraft: call('inbox:aiDraft'),
+  inboxSend: call('inbox:send'), inboxNotes: call('inbox:notes'), inboxSetNotes: call('inbox:setNotes'), inboxSent: call('inbox:sent'),
+  onInbox: (fn) => ipcRenderer.on('lumen:inbox', (_e, d) => fn(d)),
   onPostsChanged: (fn) => ipcRenderer.on('lumen:posts-changed', () => fn()),
   ask: call('ask'), open: call('open')
 });
