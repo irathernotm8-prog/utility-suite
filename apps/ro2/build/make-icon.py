@@ -1,5 +1,5 @@
 # Draws build/icon.svg (the Utility Suite icon family: dark squircle tile, glowing gradient glyph) and renders build/icon.png.
-# RO2: two of RO3's corner brackets around simple design shapes, with a sparkle for the AI tools.
+# RO2: two of RO3's corner brackets around simple design shapes.
 # Run: python3 build/make-icon.py   (needs Playwright's Chromium for the PNG)
 import math, os, subprocess, json
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,7 +16,6 @@ glyph = '''
   <path d="M732 538 V654 Q732 732 654 732 H538" stroke="url(#gm)" stroke-width="80" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
   <rect x="404" y="452" width="190" height="190" rx="46" fill="url(#ga)"/>
   <circle cx="590" cy="438" r="92" fill="url(#gc)" fill-opacity="0.94"/>
-  <path d="M712 248 C716 290 728 302 770 306 C728 310 716 322 712 364 C708 322 696 310 654 306 C696 302 708 290 712 248 Z" fill="#E9FFF6"/>
  </g>'''
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <defs>

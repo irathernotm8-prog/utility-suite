@@ -62,13 +62,9 @@ shadow = ImageChops.offset(shadow, 0, int(P(16))).filter(ImageFilter.GaussianBlu
 lglow = Image.new('RGBA', (N, N), (0, 0, 0, 0)); lglow.paste((80, 220, 255, 170), mask=alpha); lglow = lglow.filter(ImageFilter.GaussianBlur(P(44)))
 hl = Image.new('RGBA', (N, N), (0, 0, 0, 0)); dh = ImageDraw.Draw(hl)
 for x, cy in zip(xs, caps): dh.rounded_rectangle((P(x - 54), P(cy - 32), P(x + 54), P(cy - 20)), radius=P(6), fill=(255, 255, 255, 140))
-# a small sparkle, top right, like the rest of the suite
-sp = Image.new('RGBA', (N, N), (0, 0, 0, 0)); ds = ImageDraw.Draw(sp)
-cx, cy, r = 850, 190, 38
-ds.polygon([(P(cx), P(cy - r)), (P(cx + 6), P(cy - 6)), (P(cx + r), P(cy)), (P(cx + 6), P(cy + 6)), (P(cx), P(cy + r)), (P(cx - 6), P(cy + 6)), (P(cx - r), P(cy)), (P(cx - 6), P(cy - 6))], fill=(230, 252, 255, 235))
 
 out = bg
-for layer in [tracks, lglow, levels, shadow, capsL, hl, sp]: out = Image.alpha_composite(out, layer)
+for layer in [tracks, lglow, levels, shadow, capsL, hl]: out = Image.alpha_composite(out, layer)
 sheen = Image.new('RGBA', (N, N), (0, 0, 0, 0)); ImageDraw.Draw(sheen).ellipse((P(-200), P(-640), P(1224), P(300)), fill=(255, 255, 255, 12))
 out = Image.alpha_composite(out, sheen.filter(ImageFilter.GaussianBlur(P(30))))
 rim = ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(int(N * .004) * 2 + 1)))

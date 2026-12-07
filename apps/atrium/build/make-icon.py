@@ -1,7 +1,7 @@
 # Regenerates build/icon.png (run: python3 build/make-icon.py). Needs Pillow.
 # A deep graphite tile with a cool glow: a glowing archway (the atrium) in the suite's gradient stroke — mint →
 # azure → violet — framing a stack of website sections (a hero block and two content rows) that sit inside the
-# doorway like a page, with a small sparkle for the AI, like the companion twinkles on the other suite icons.
+# doorway like a page.
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 import math, os
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -78,20 +78,9 @@ aglow = paint(arch.filter(ImageFilter.GaussianBlur(P(34))), 190)
 hl = Image.new('L', (N, N), 0); ImageDraw.Draw(hl).arc((P(cx - half + 12), P(top + 10), P(cx + half - 12), P(top + 2 * half)), 200, 300, fill=150, width=int(P(10)))
 hl = hl.filter(ImageFilter.GaussianBlur(P(4))); hl_l = Image.new('RGBA', (N, N), (255, 255, 255, 0)); hl_l.putalpha(ImageChops.multiply(hl, arch))
 
-# sparkle (AI) top right
-sp = Image.new('RGBA', (N, N), (0, 0, 0, 0)); ds = ImageDraw.Draw(sp)
-def star(x, y, r, col):
-    pts = []
-    for i in range(16):
-        a = i / 16 * 2 * math.pi - math.pi / 2; rr = r if i % 4 == 0 else r * (0.22 if i % 2 else 0.12) if i % 4 != 2 else r * 0.12
-        rr = r if i % 4 == 0 else r * 0.2
-        pts.append((P(x + math.cos(a) * rr), P(y + math.sin(a) * rr)))
-    ds.polygon(pts, fill=col)
-star(804, 230, 62, (226, 255, 248, 255)); star(872, 330, 24, (176, 200, 255, 230))
-spg = sp.filter(ImageFilter.GaussianBlur(P(18)))
 
 out = bg
-for layer in [shadow, aglow, inner_l, arch_l, hl_l, spg, sp]: out = Image.alpha_composite(out, layer)
+for layer in [shadow, aglow, inner_l, arch_l, hl_l]: out = Image.alpha_composite(out, layer)
 sheen = Image.new('RGBA', (N, N), (0, 0, 0, 0)); ImageDraw.Draw(sheen).ellipse((P(-200), P(-640), P(1224), P(300)), fill=(255, 255, 255, 12))
 out = Image.alpha_composite(out, sheen.filter(ImageFilter.GaussianBlur(P(30))))
 rim = ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(int(N * .004) * 2 + 1)))

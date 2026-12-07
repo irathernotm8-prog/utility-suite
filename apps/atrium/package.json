@@ -1,7 +1,7 @@
 {
   "name": "atrium",
   "productName": "Atrium",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Website builder for you and your AI: premium sections and themes, a live preview with click-to-edit, Claude, GPT, Gemini or a local model with full control of the site, audits, and exports to static hosting, WordPress, Weebly and any site builder.",
   "main": "src/main.js",
   "author": "Bilal",

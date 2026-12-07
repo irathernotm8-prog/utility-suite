@@ -1,6 +1,6 @@
 # Regenerates build/icon.png, build/tray.png, build/trayTemplate*.png and src/renderer/icon.png (python3 build/make-icon.py; needs Pillow).
-# A deep graphite tile; on it a screen whose picture is a lit, folding ribbon in the suite's iridescent colors — a
-# wallpaper that's alive — with the glow pooling beneath like light from the screen.
+# A deep graphite tile; on it a screen whose picture is one lit, flowing ribbon in the suite's iridescent colors — a
+# wallpaper that's alive — with the screen's light glowing around it.
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 import math, os
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
@@ -28,18 +28,18 @@ def sweep(angle=0):
 
 mask = squircle(N, int(N * 0.085))
 bg = lin((N, N), (26, 27, 38), (7, 7, 11), 0)
-halo = Image.new('RGBA', (N, N), (0, 0, 0, 0)); ImageDraw.Draw(halo).ellipse((P(150), P(560), P(874), P(1000)), fill=(120, 110, 255, 80))
+halo = Image.new('RGBA', (N, N), (0, 0, 0, 0)); ImageDraw.Draw(halo).ellipse((P(150), P(300), P(874), P(900)), fill=(120, 110, 255, 70))
 bg = Image.alpha_composite(bg, halo.filter(ImageFilter.GaussianBlur(P(100))))
 
 # the screen
-x0, y0, x1, y1 = 168, 238, 856, 702; R = 64
+x0, y0, x1, y1 = 172, 282, 852, 742; R = 68
 scr = Image.new('L', (N, N), 0); ImageDraw.Draw(scr).rounded_rectangle((P(x0), P(y0), P(x1), P(y1)), radius=P(R), fill=255)
 glow = Image.new('L', (N, N), 0); ImageDraw.Draw(glow).rounded_rectangle((P(x0 - 26), P(y0 - 26), P(x1 + 26), P(y1 + 26)), radius=P(R + 26), fill=255)
 g = sweep(-18); g.putalpha(ImageChops.subtract(glow, scr).filter(ImageFilter.GaussianBlur(P(34))).point(lambda v: v * 150 // 255)); bg = Image.alpha_composite(bg, g)
 pic = lin((N, N), (4, 6, 16), (24, 30, 58), -60)
 # ribbons: wide bands following sine curves, lit along one edge
 rib = Image.new('RGBA', (N, N), (0, 0, 0, 0))
-for k, (amp, off, thick, alpha) in enumerate([(70, 520, 120, 205), (60, 590, 90, 255)]):
+for k, (amp, off, thick, alpha) in enumerate([(78, 560, 150, 255)]):
     band = Image.new('L', (N, N), 0); d = ImageDraw.Draw(band); top = []; bot = []
     for i in range(201):
         u = i / 200; x = x0 - 20 + (x1 - x0 + 40) * u
@@ -57,13 +57,6 @@ shl = Image.new('RGBA', (N, N), (255, 255, 255, 0)); shl.putalpha(sh.filter(Imag
 scrl = Image.new('RGBA', (N, N), (0, 0, 0, 0)); scrl.paste(pic, mask=scr); bg = Image.alpha_composite(bg, scrl)
 rim = Image.new('L', (N, N), 0); ImageDraw.Draw(rim).rounded_rectangle((P(x0), P(y0), P(x1), P(y1)), radius=P(R), outline=255, width=P(4))
 rl = Image.new('RGBA', (N, N), (255, 255, 255, 0)); rl.putalpha(rim.point(lambda v: v * 60 // 255)); bg = Image.alpha_composite(bg, rl)
-# stand
-st = Image.new('L', (N, N), 0); d = ImageDraw.Draw(st); d.rounded_rectangle((P(456), P(718), P(568), P(782)), radius=P(10), fill=255); d.rounded_rectangle((P(352), P(774), P(672), P(812)), radius=P(19), fill=255)
-stl = sweep(-18); stl.putalpha(st.point(lambda v: v * 200 // 255)); bg = Image.alpha_composite(bg, stl)
-# sparkle
-sp = Image.new('L', (N, N), 0); cx, cy, r = 806, 196, 44
-ImageDraw.Draw(sp).polygon([(P(cx), P(cy - r)), (P(cx + r * .22), P(cy - r * .22)), (P(cx + r), P(cy)), (P(cx + r * .22), P(cy + r * .22)), (P(cx), P(cy + r)), (P(cx - r * .22), P(cy + r * .22)), (P(cx - r), P(cy)), (P(cx - r * .22), P(cy - r * .22))], fill=255)
-spl = Image.new('RGBA', (N, N), (225, 245, 255, 0)); spl.putalpha(sp); bg = Image.alpha_composite(bg, spl)
 out = Image.new('RGBA', (N, N), (0, 0, 0, 0)); out.paste(bg, mask=mask)
 border = ImageChops.subtract(mask, squircle(N, int(N * 0.085) + P(3)))
 bl = Image.new('RGBA', (N, N), (255, 255, 255, 0)); bl.putalpha(border.point(lambda v: v * 38 // 255)); out = Image.alpha_composite(out, bl)

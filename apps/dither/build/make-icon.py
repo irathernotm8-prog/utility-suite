@@ -57,11 +57,6 @@ core = Image.new('RGBA', (N, N), (0, 0, 0, 0)); dc = ImageDraw.Draw(core)
 for (i, j) in [(C, C)]:
     x0 = ox + i * cell + 2; y0 = oy + j * cell + 2
     dc.rounded_rectangle((P(x0), P(y0), P(x0 + cell - 4), P(y0 + cell - 4)), radius=P(9), fill=(255, 248, 228, 255))
-# a small companion twinkle, top right
-tw = Image.new('RGBA', (N, N), (0, 0, 0, 0)); dt = ImageDraw.Draw(tw)
-for (i, j, c) in [(0, -1, (255, 214, 102)), (-1, 0, (255, 214, 102)), (0, 0, (255, 248, 228)), (1, 0, (255, 214, 102)), (0, 1, (255, 214, 102))]:
-    x0 = 800 + i * 30; y0 = 236 + j * 30
-    dt.rounded_rectangle((P(x0), P(y0), P(x0 + 27), P(y0 + 27)), radius=P(6), fill=c + (255,))
 
 alpha = star.split()[3]
 shadow = Image.new('RGBA', (N, N), (0, 0, 0, 0)); shadow.paste((8, 2, 16, 170), mask=alpha)
@@ -75,7 +70,7 @@ for (i, j) in cells:
     dh.rounded_rectangle((P(x0), P(y0), P(x0 + cell - 12), P(y0 + 7)), radius=P(4), fill=(255, 255, 255, 46))
 
 out = bg
-for layer in [*ghosts, shadow, sglow, star, hl, cglow, core, tw]: out = Image.alpha_composite(out, layer)
+for layer in [*ghosts, shadow, sglow, star, hl, cglow, core]: out = Image.alpha_composite(out, layer)
 sheen = Image.new('RGBA', (N, N), (0, 0, 0, 0)); ImageDraw.Draw(sheen).ellipse((P(-200), P(-640), P(1224), P(300)), fill=(255, 255, 255, 12))
 out = Image.alpha_composite(out, sheen.filter(ImageFilter.GaussianBlur(P(30))))
 rim = ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(int(N * .004) * 2 + 1)))
