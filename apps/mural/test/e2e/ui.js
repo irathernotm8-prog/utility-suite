@@ -82,7 +82,9 @@ module.exports = async ({ app, win, host, library, API, widgets, layer, screen }
   ok(!!L && (await L.win.webContents.executeJavaScript('window.__muralWidgets().filter(w => w.ready).length')) === 6, 'widgets appear on the desktop layer');
   // click-through: pointer over empty desktop -> clicks pass; over a widget -> it takes them
   const inst = widgets.instances(d)[0];
-  ok(L.ignoring === true, 'empty desktop stays click-through');
+  // where the pointer is decides it: over empty desktop clicks pass through, over a widget the widget takes them
+  const overWidget = (Lr) => { const p = screen.getCursorScreenPoint(), b = Lr.display.bounds; return (Lr.rects || []).some((r) => p.x - b.x >= r.x - 3 && p.x - b.x < r.x + r.w + 3 && p.y - b.y >= r.y - 3 && p.y - b.y < r.y + r.h + 3); };
+  ok(L.ignoring === !overWidget(L), 'empty desktop stays click-through');
   layer.hitTest = layer.hitTest.bind(layer); const real = screen.getCursorScreenPoint; screen.getCursorScreenPoint = () => ({ x: inst.x + 10, y: inst.y + 10 }); layer.hitTest(); ok(L.ignoring === false, 'a widget takes clicks when the pointer is over it'); screen.getCursorScreenPoint = () => ({ x: 5, y: 899 }); layer.hitTest(); ok(L.ignoring === true, 'and lets go when it leaves'); screen.getCursorScreenPoint = real;
   // typing into a widget works and is saved
   const notes = widgets.instances(d).find((i) => i.type === 'builtin/notes');
@@ -95,7 +97,7 @@ module.exports = async ({ app, win, host, library, API, widgets, layer, screen }
   layer.setEditing(true); await wait(900);
   fs.writeFileSync(path.join(out, 'ui-widgets-arrange.png'), (await layer.layers.get(d).win.webContents.capturePage()).toPNG());
   ok(layer.layers.get(d).ignoring === false, 'arrange mode takes the whole screen');
-  layer.setEditing(false); await wait(400); ok(layer.layers.get(d).ignoring === true, 'and gives it back');
+  layer.setEditing(false); await wait(400); ok(layer.layers.get(d).ignoring === !overWidget(layer.layers.get(d)), 'and gives it back');
   fs.writeFileSync(path.join(out, 'ui-widgets-desktop.png'), (await layer.layers.get(d).win.webContents.capturePage()).toPNG());
   // pausing the desktop pauses widgets
   host.onCover([{ bounds: rec.display.bounds, covered: true }]); await wait(400); ok(layer.layers.get(d).frozen, 'widgets pause when a full-screen window hides the desktop');

@@ -1,17 +1,22 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="mural://app/widget-base.css"><script src="mural://app/widget-sdk.js"></script>
 <style>
- body { padding: 12px; } .g { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; height: 100%; align-content: center; }
- button { border: 0; border-radius: 12px; background: var(--fill); padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 6px; transition: background .15s, transform .1s; }
- button:hover { background: var(--fill2); } button:active { transform: scale(.96); }
- .b { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font: 650 15px var(--display); color: #fff; }
- span { font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ body { padding: var(--pad); } .g { display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-auto-rows: 1fr; gap: 10px; height: 100%; }
+ button { border: 0; background: transparent; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; transition: transform .12s; }
+ button:hover .b { filter: brightness(1.12); } button:active { transform: scale(.94); }
+ .b { width: min(100%, var(--tile)); aspect-ratio: 1; border-radius: 23%; display: grid; place-items: center; font: 650 22px var(--rounded); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -2px 6px rgba(0,0,0,.15), 0 3px 10px rgba(0,0,0,.22); }
+ .b.e { font-size: calc(var(--tile) * .46); }
+ span { font-size: 11px; font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
  .err { position: fixed; left: 8px; right: 8px; bottom: 6px; color: var(--bad); font-size: 11px; text-align: center; }
 </style></head><body><div class="g" id="g"></div><div class="err" id="err"></div>
 <script>
 const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
-function draw() { const items = (mural.settings.items || []).map((l) => String(l).split('|').map((x) => x.trim())).filter((x) => x[0]);
-  g.innerHTML = ''; for (const [name, target] of items) { const b = document.createElement('button'); const k = /^https?:/.test(target || '') ? '↗' : /^[~\/]|^[a-z]:\\/i.test(target || '') ? '▤' : name[0].toUpperCase();
-    b.innerHTML = '<div class="b" style="background:hsl(' + hue(name) + ' 55% 48%)">' + k + '</div><span></span>'; b.querySelector('span').textContent = name;
+function draw() { const st = mural.settings, fam = mural.family;
+  const cols = fam === 'small' ? 2 : fam === 'medium' ? 4 : fam === 'large' ? 4 : 8, rows = fam === 'medium' || fam === 'small' ? (fam === 'small' ? 2 : 1 + (st.labels === false ? 1 : 0)) : 4;
+  const items = (st.items || []).map((l) => String(l).split('|').map((x) => x.trim())).filter((x) => x[0]).slice(0, cols * rows);
+  document.documentElement.style.setProperty('--cols', cols); document.documentElement.style.setProperty('--tile', fam === 'small' ? '54px' : '58px');
+  g.innerHTML = ''; for (const [name, target, emo] of items) { const b = document.createElement('button'); const k = emo || (/^https?:/.test(target || '') ? '↗' : /^[~\/]|^[a-z]:\\/i.test(target || '') ? '▤' : name[0].toUpperCase()); const h = hue(name);
+    b.innerHTML = '<div class="b' + (emo ? ' e' : '') + '" style="background:linear-gradient(160deg,hsl(' + h + ' 70% 60%),hsl(' + ((h + 28) % 360) + ' 62% 44%))"></div>' + (st.labels === false || fam === 'small' ? '' : '<span></span>');
+    b.querySelector('.b').textContent = k; if (b.querySelector('span')) b.querySelector('span').textContent = name; b.title = name;
     b.onclick = () => mural.open(target || name).catch((e) => { err.textContent = e.message; setTimeout(() => (err.textContent = ''), 3000); }); g.appendChild(b); } }
-mural.ready().then(draw); mural.on('settings', draw);
+mural.ready().then(draw); mural.on('settings', draw); mural.on('resize', draw);
 </script></body></html>

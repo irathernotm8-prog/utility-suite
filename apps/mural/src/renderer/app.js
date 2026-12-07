@@ -33,7 +33,7 @@ const typeLabel = { scene: 'Scene', shader: 'Shader', video: 'Video', image: 'Pi
 // ---------------------------------------------------------------------------------------------------- shell
 const PAGES = [['library', 'Library'], ['widgets', 'Widgets'], ['studio', 'Studio'], ['performance', 'Performance'], ['settings', 'Settings']];
 function nav() {
-  $('#nav').innerHTML = PAGES.map(([id, label]) => `<button data-p="${id}" class="${S.page === id ? 'on' : ''}">${icon(id)}${label}</button>`).join('');
+  $('#nav').innerHTML = PAGES.map(([id, label]) => `<button data-p="${id}" class="${S.page === id ? 'on' : ''}">${icon(id)}<span>${label}</span></button>`).join('');
   $('#nav').querySelectorAll('button').forEach((b) => (b.onclick = () => go(b.dataset.p)));
 }
 export function go(page) {
@@ -51,7 +51,7 @@ function renderSide() {
   const dot = !s.enabled ? 'off' : st.userPaused || !running ? 'paused' : '';
   const nW = (S.widgetCount || 0);
   const what = !s.enabled ? (s.widgetsEnabled !== false && nW ? `${nW} widget${nW > 1 ? 's' : ''} on your own wallpaper` : 'Live wallpaper off') : st.userPaused ? 'Paused by you' : running ? `Running on ${running} display${running > 1 ? 's' : ''}` : reasonText(st.displays[0] && st.displays[0].reason) || 'Paused';
-  $('#now').innerHTML = `<div class="lbl">On the desktop</div><div class="nm">${esc(!s.enabled ? 'Your own wallpaper' : s.sameOnAll ? (cur ? cur.name : '—') : 'Per display')}</div><div class="meta"><span class="dot ${dot}"></span>${esc(what)}${s.enabled && running ? ` · ${st.totalCpu}% CPU` : ''}</div>`;
+  $('#now').innerHTML = `<div class="nm">${esc(!s.enabled ? 'Your own wallpaper' : s.sameOnAll ? (cur ? cur.name : '—') : 'Per display')}</div><div class="meta"><span class="dot ${dot}"></span>${esc(what)}${s.enabled && running ? ` · ${st.totalCpu}% CPU` : ''}</div>`;
   const pb = $('#pauseBtn'); pb.innerHTML = st.userPaused ? `${icon('play')}Resume` : `${icon('pause')}Pause`;
   pb.onclick = async () => { await call('host.pause', !st.userPaused); };
 }
@@ -326,3 +326,11 @@ M.on('bridge', () => { if (S.page === 'settings') M.call('ai.status').then((s) =
   go((location.hash || '#library').slice(1) || 'library');
   window.__mural = { S, go, studio, widgetsPage };
 })();
+
+// ---------------------------------------------------------------------------------------------------- split-flap titles
+// Concourse's look: each page's title rolls in as split-flap letters the first time it's shown (flap.js).
+const flapTitles = () => document.querySelectorAll('.head h1:not([data-flap])').forEach((h1) => {
+  const t = h1.textContent.trim(); if (!t || t.length > 20 || h1.children.length || !window.flap) return;
+  h1.dataset.flap = '1'; h1.textContent = ''; const f = document.createElement('span'); h1.appendChild(f); window.flap(f, t, { instant: false });
+});
+new MutationObserver(flapTitles).observe(document.body, { childList: true, subtree: true }); flapTitles();

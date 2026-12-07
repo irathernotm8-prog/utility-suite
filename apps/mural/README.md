@@ -35,10 +35,12 @@ Built in: **Clock** (digital, analog, in words), **Calendar**, **Notes**, **To-d
   (Widgets page, Library, Settings, tray). With the wallpaper off, widgets sit on your normal wallpaper or Wallpaper
   Engine; Mural never touches the desktop it didn't take over (no Explorer refresh unless it had placed a wallpaper), and
   widgets still pause when the desktop is hidden (the desktop helper keeps watching while widgets are up).
-- **Grid** (0.3.0): widgets snap to square cells laid over the work area (not under the menu bar, Dock or taskbar) —
-  Small 64 pt, Medium 80 pt (default), Large 100 pt, 14 pt gaps — or Off for free placement. Sizes are whole cells, no
-  two widgets overlap, a dropped widget takes the nearest free cells without pushing older ones, and placements are kept
-  in cells (`inst.g`) so they survive resolution changes. Arranging shows the cells and a ghost of where it will land.
+- **Grid** (0.3.0; Match macOS in 0.4.0): widgets snap to cells laid over the work area (not under the menu bar, Dock or
+  taskbar). **Match macOS** (the default on a Mac) uses the same grid as macOS's own desktop widgets: 164 pt cells, 16 pt
+  gaps, 28 pt corners, only the native sizes (small, medium, large, extra large), lined up with any macOS widgets already
+  on the desktop and never on top of them (Mural reads where they are). Small 64 pt, Medium 80 pt, Large 100 pt or Off are
+  still there. Sizes are whole cells, no two widgets overlap, a dropped widget takes the nearest free cells without
+  pushing older ones, and placements are kept in cells (`inst.g`) so they survive resolution changes.
 - **Arrange** (Widgets page, tray, or a widget's ⚙) lifts the layer over everything with a dim backdrop: drag to move,
   corner to resize, ✕ to remove, Esc or Done when finished.
 - **Permissions** are declared in `widget.json` and shown before adding: `network`, `system`, `open`, `location`,

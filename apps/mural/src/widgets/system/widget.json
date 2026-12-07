@@ -1,2 +1,2 @@
-{ "format": 1, "name": "System", "description": "CPU, memory and battery at a glance.", "size": { "w": 300, "h": 140, "minW": 220, "minH": 110 }, "permissions": ["system"],
-  "settings": [ { "key": "every", "label": "Refresh (seconds)", "type": "range", "min": 1, "max": 10, "step": 1, "default": 2 } ], "tags": ["system"] }
+{ "format": 1, "name": "System", "description": "CPU, memory and battery at a glance, with the last few minutes of CPU in the large size.", "size": { "w": 344, "h": 164, "minW": 140, "minH": 110 }, "permissions": ["system"],
+  "settings": [ { "key": "every", "label": "Refresh (seconds)", "type": "range", "min": 1, "max": 10, "step": 1, "default": 2 }, { "key": "accent", "label": "Accent", "type": "color", "default": "#5ac8fa" } ], "tags": ["system"] }

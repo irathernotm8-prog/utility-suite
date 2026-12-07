@@ -29,6 +29,7 @@ so keep the page background transparent.
 <link rel="stylesheet" href="mural://app/widget-base.css">   (transparent page, system font, variables --fg --dim --faint --line --fill --fill2 --accent --accent2 --ok --warn --bad, --font --display --mono; .w-pad, .w-title; follows light/dark cards via <html data-tone>)
 <script src="mural://app/widget-sdk.js"></script>
 mural.ready().then(() => …)           settings arrive with init: mural.settings, mural.size {w,h}, mural.style {glass, opacity}, mural.sky
+Sizes: on a Mac the desktop grid matches macOS's own widgets, so widgets are small 164×164, medium 344×164, large 344×344 or extra large 704×344 (28 pt corners). mural.family is 'small'|'medium'|'large'|'xl' and <html data-family> follows it: lay each size out differently in CSS (html[data-family=small] …; helpers .only-small/.only-medium/.only-large/.not-small), like macOS's widgets do. Set "size" in widget.json to one of those (e.g. { "w": 344, "h": 164 }). widget-base.css also has --pad (16 pt like macOS), --rounded (rounded numerals), .w-big, .w-num, .w-btn.
 mural.on('settings'|'style'|'resize'|'sky'|'pause'|'resume', fn)   — on 'pause' stop every timer; on 'resume' refresh
 await mural.storage.get(key) / mural.storage.set(key, value)        — saved per placed widget (2 MB)
 await mural.saveSettings({ key: value })                              — e.g. after the user renames something in place
@@ -157,7 +158,7 @@ create_wallpaper or update_wallpaper → preview (try hour 6, 12, 19, 23 for tim
     apply: async ({ id, display }) => text(apply(resolveId(id), display || null)),
     status: async () => { const s = store.get(); return text({ ...host.status(), settings: { fps: s.fps, scale: s.scale, budget: s.budget, battery: s.battery, pauseCovered: s.pauseCovered, pauseIdle: s.pauseIdle, freeAfter: s.freeAfter, cursor: s.cursor, clicks: s.clicks } }); },
     widget_guide: async () => text(widgetGuide()),
-    list_widgets: async () => text({ types: widgets.types().map((t) => ({ type: t.type, name: t.name, description: t.description, builtin: t.builtin, size: t.size, permissions: t.permissions.map((p) => p.id), settings: t.settings.map((f) => f.key) })), placed: widgets.instances().map((i) => ({ id: i.id, type: i.type, display: i.display, x: i.x, y: i.y, w: i.w, h: i.h, cells: i.g ? { col: i.g.col, row: i.g.row, cols: i.g.cols, rows: i.g.rows } : null, settings: i.settings, style: i.style })), grid: { size: store.get().widgetGrid || 'medium', layers: [...layer.layers.values()].map((L) => ({ display: L.key, ...(L.grid || {}) })) }, wallpaperOn: !!store.get().enabled, displays: screen.getAllDisplays().map((d) => ({ key: String(d.id), bounds: d.bounds })) }),
+    list_widgets: async () => text({ types: widgets.types().map((t) => ({ type: t.type, name: t.name, description: t.description, builtin: t.builtin, size: t.size, permissions: t.permissions.map((p) => p.id), settings: t.settings.map((f) => f.key) })), placed: widgets.instances().map((i) => ({ id: i.id, type: i.type, display: i.display, x: i.x, y: i.y, w: i.w, h: i.h, cells: i.g ? { col: i.g.col, row: i.g.row, cols: i.g.cols, rows: i.g.rows } : null, settings: i.settings, style: i.style })), grid: { size: store.get().widgetGrid || 'medium', nativeWidgets: (layer.native || []).length, layers: [...layer.layers.values()].map((L) => ({ display: L.key, ...(L.grid || {}) })) }, wallpaperOn: !!store.get().enabled, displays: screen.getAllDisplays().map((d) => ({ key: String(d.id), bounds: d.bounds })) }),
     get_widget: async ({ type }) => {
       type = resolveType(type); const w = widgets.read(type); const files = {};
       for (const f of fs.readdirSync(w.dir)) { const p = path.join(w.dir, f); if (fs.statSync(p).isFile() && /\.(html?|css|js|json|svg|txt|md)$/i.test(f)) files[f] = fs.readFileSync(p, 'utf8'); }
@@ -198,7 +199,7 @@ create_wallpaper or update_wallpaper → preview (try hour 6, 12, 19, 23 for tim
     remove_widget: async ({ id }) => { widgets.remove(id); layer.sync(); sendWidgets(); return text({ removed: id }); },
     set_performance: async (a) => {
       const patch = {}; for (const k of ['fps', 'scale', 'budget', 'battery', 'pauseCovered', 'pauseIdle', 'freeAfter', 'enabled', 'widgetsEnabled', 'widgetGrid']) if (a[k] !== undefined) patch[k] = a[k];
-      if (patch.widgetGrid && !['small', 'medium', 'large', 'off'].includes(patch.widgetGrid)) delete patch.widgetGrid;
+      if (patch.widgetGrid && !['macos', 'small', 'medium', 'large', 'off'].includes(patch.widgetGrid)) delete patch.widgetGrid;
       if (patch.fps) patch.fps = [15, 24, 30, 60].reduce((b, f) => (Math.abs(f - patch.fps) < Math.abs(b - patch.fps) ? f : b), 30);
       if (patch.scale) patch.scale = Math.max(0.4, Math.min(1, patch.scale));
       return text(setSettings(patch));

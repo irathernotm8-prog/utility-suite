@@ -30,7 +30,7 @@ export class WidgetsPage {
         <label class="hint" style="margin:0;display:flex;align-items:center;gap:8px"><button class="switch ${st.enabled ? 'on' : ''}" id="wOn"></button>Widgets on the desktop</label>
         <label class="hint" style="margin:0;display:flex;align-items:center;gap:8px"><button class="switch ${st.wallpaper ? 'on' : ''}" id="wWp"></button>Mural’s live wallpaper <span style="color:var(--faint)">${st.wallpaper ? '' : '· using your own (or Wallpaper Engine)'}</span></label>
         <div class="spacer"></div><span class="hint" style="margin:0">Grid</span>
-        <div class="seg" id="wGridSz">${[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['off', 'Off']].map(([k, l]) => `<button data-g="${k}" class="${st.grid === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="seg" id="wGridSz">${[...(st.platform === 'darwin' ? [['macos', 'Match macOS']] : []), ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['off', 'Off']].map(([k, l]) => `<button data-g="${k}" class="${st.grid === k ? 'on' : ''}" title="${k === 'macos' ? 'Snap to the same grid as macOS’s own widgets: the same sizes, gaps and corners, lined up with any you’ve placed' : ''}">${l}</button>`).join('')}</div>
       </div>
       <div class="scroll">
         ${inst.length ? `<div class="section-title">On your desktop</div><div class="box" style="padding:6px 16px">${inst.map((i) => { const t = st.types.find((x) => x.type === i.type); return `<div class="row"><div class="t"><b>${esc(t ? t.name : i.type)}</b><span>${esc(this.displayLabel(i.display))} · ${i.g ? `${i.g.cols}×${i.g.rows} cells` : `${i.w}×${i.h}`}</span></div><button class="btn sm" data-set="${esc(i.id)}">${icon('settings')}Settings</button><button class="btn sm icon ghost" data-rm="${esc(i.id)}" title="Take off the desktop">${icon('close')}</button></div>`; }).join('')}</div>` : ''}
@@ -47,7 +47,7 @@ export class WidgetsPage {
       </div>`;
     $('#wOn', this.el).onclick = async () => { await this.ctx.call('settings.set', { widgetsEnabled: !st.enabled }); await this.load(); this.render(); };
     $('#wWp', this.el).onclick = async () => { await this.ctx.call('settings.set', { enabled: !st.wallpaper }); await this.load(); this.render(); };
-    this.el.querySelectorAll('#wGridSz button').forEach((b) => (b.onclick = async () => { await this.ctx.call('settings.set', { widgetGrid: b.dataset.g }); await this.load(); this.render(); this.ctx.toast(b.dataset.g === 'off' ? 'Widgets place freely' : 'Widgets snap to the grid'); }));
+    this.el.querySelectorAll('#wGridSz button').forEach((b) => (b.onclick = async () => { await this.ctx.call('settings.set', { widgetGrid: b.dataset.g }); await this.load(); this.render(); this.ctx.toast(b.dataset.g === 'off' ? 'Widgets place freely' : b.dataset.g === 'macos' ? 'Widgets line up with macOS’s own' : 'Widgets snap to the grid'); }));
     $('#wArr', this.el).onclick = async () => { await this.ctx.call('widgets.arrange', !editing); await this.load(); this.render(); };
     $('#wImp', this.el).onclick = async () => { const r = await this.ctx.call('widgets.import'); for (const x of r) x.error ? this.ctx.toast(`${x.path.split(/[\\/]/).pop()}: ${x.error}`, true) : this.ctx.toast('Widget added to the gallery'); await this.load(); this.render(); };
     $('#wNew', this.el).onclick = async () => { const t = await this.ctx.call('widgets.create', 'My widget'); await this.load(); this.edit(t); };

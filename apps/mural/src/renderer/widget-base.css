@@ -1,15 +1,31 @@
 /* Mural widget base styles — <link rel="stylesheet" href="mural://app/widget-base.css">. Optional, but it makes widgets
-   match Mural: transparent page (the card behind it is drawn by Mural), system font, colors that follow the card. */
-:root { --fg: #f2f4fa; --dim: rgba(242,244,250,.62); --faint: rgba(242,244,250,.38); --line: rgba(255,255,255,.1); --fill: rgba(255,255,255,.07); --fill2: rgba(255,255,255,.12); --accent: #8f80ff; --accent2: #4fc3ff; --ok: #4fd69c; --warn: #ffb36b; --bad: #ff6b7a;
-  --font: -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --display: -apple-system, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; --mono: ui-monospace, "SF Mono", Consolas, monospace; }
-:root[data-tone=light] { --fg: #14161d; --dim: rgba(20,22,29,.6); --faint: rgba(20,22,29,.38); --line: rgba(0,0,0,.09); --fill: rgba(0,0,0,.05); --fill2: rgba(0,0,0,.09); --accent: #5b4cf0; }
+   look at home next to macOS's own: transparent page (the card behind it is drawn by Mural), 16 pt margins, system
+   fonts with rounded numerals, colors that follow the card, and <html data-family="small|medium|large|xl"> to lay
+   each size out differently. */
+:root { --fg: #f5f5f7; --dim: rgba(245,245,247,.62); --faint: rgba(245,245,247,.36); --line: rgba(255,255,255,.1); --fill: rgba(255,255,255,.08); --fill2: rgba(255,255,255,.14);
+  --accent: #b18cff; --accent2: #5ac8fa; --ok: #34c759; --warn: #ff9f0a; --bad: #ff453a; --red: #ff453a;
+  --pad: 16px; --gap: 10px; --radius-in: 12px;
+  --font: -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --display: -apple-system, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --rounded: ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI Variable Display", system-ui, sans-serif; --mono: ui-monospace, "SF Mono", Consolas, monospace; }
+:root[data-tone=light] { --fg: #1d1d1f; --dim: rgba(29,29,31,.6); --faint: rgba(29,29,31,.36); --line: rgba(0,0,0,.09); --fill: rgba(0,0,0,.05); --fill2: rgba(0,0,0,.09); --accent: #7d55f0; }
+:root[data-family=small] { --pad: 14px; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: transparent; color: var(--fg); font: 13px/1.4 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
+html, body { margin: 0; height: 100%; background: transparent; color: var(--fg); font: 13px/1.35 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
-input, textarea { background: var(--fill); border: 1px solid var(--line); border-radius: 9px; padding: 6px 9px; outline: none; }
-input:focus, textarea:focus { border-color: var(--accent); }
+input, textarea { background: var(--fill); border: 1px solid transparent; border-radius: 10px; padding: 7px 10px; outline: none; }
+input:focus, textarea:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: var(--fill2); }
 ::placeholder { color: var(--faint); }
-::-webkit-scrollbar { width: 8px; } ::-webkit-scrollbar-thumb { background: var(--fill2); border-radius: 8px; }
-.w-pad { padding: 14px 16px; height: 100%; display: flex; flex-direction: column; }
-.w-title { font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: var(--fill2); border-radius: 6px; }
+.w-pad { padding: var(--pad); height: 100%; display: flex; flex-direction: column; }
+/* the small coloured heading macOS widgets use (Calendar's weekday, Reminders' list name) */
+.w-title { font: 600 11px/1.2 var(--font); letter-spacing: .02em; text-transform: uppercase; color: var(--accent); display: flex; align-items: center; gap: 6px; }
+.w-big { font: 600 34px/1 var(--rounded); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.w-dim { color: var(--dim); } .w-faint { color: var(--faint); }
+.w-num { font-family: var(--rounded); font-variant-numeric: tabular-nums; }
+.w-ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-btn { border: 0; border-radius: 99px; background: var(--fill2); padding: 6px 14px; font-weight: 600; font-size: 12px; transition: background .15s, transform .1s; }
+.w-btn:hover { background: color-mix(in srgb, var(--fill2) 100%, white 6%); } .w-btn:active { transform: scale(.96); }
+.w-btn.accent { background: var(--accent); color: #fff; }
+:root:not([data-family=small]) .only-small, :root:not([data-family=medium]) .only-medium, :root:not([data-family=large]):not([data-family=xl]) .only-large { display: none !important; }
+:root[data-family=small] .not-small { display: none !important; }

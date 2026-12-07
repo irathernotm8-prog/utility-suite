@@ -5,17 +5,19 @@ import { skyAt } from './runtime/sun.js';
 const H = window.muralLayer;
 const layer = document.getElementById('layer');
 const items = new Map(); // id -> { el, frame, inst, ready }
-let editing = false, location = null, paused = false, platform = '', grid = { on: false };
+let editing = false, location = null, paused = false, platform = '', grid = { on: false }, native = [];
 const FREE = 8; // free placement (grid off) still snaps to 8 pt
-const gridEl = document.getElementById('grid'), ghost = document.getElementById('ghost');
+const gridEl = document.getElementById('grid'), ghost = document.getElementById('ghost'), nativeEl = document.getElementById('native');
 
 function post(it, msg) { try { it.frame.contentWindow.postMessage({ mw: 1, ...msg }, '*'); } catch (_) {} }
 function initData(it) { return { id: it.inst.id, settings: it.inst.settings, style: it.inst.style, size: { w: it.inst.w, h: it.inst.h }, permissions: it.inst.permissions, platform, sky: sky(), paused }; }
 function sky() { const s = skyAt(new Date(), location); return { phases: s.phases, daylight: s.daylight, altitude: s.altitude }; }
 
 H.onLayout((l) => {
-  editing = l.editing; location = l.location; platform = l.platform || ''; grid = l.grid || { on: false };
-  drawGrid();
+  editing = l.editing; location = l.location; platform = l.platform || ''; grid = l.grid || { on: false }; native = l.native || [];
+  document.documentElement.style.setProperty('--wr', (grid.radius || 18) + 'px');
+  document.body.classList.toggle('mac-grid', !!grid.native);
+  drawGrid(); drawNative();
   document.body.classList.toggle('edit', editing);
   document.body.classList.toggle('none', !l.widgets.length);
   const seen = new Set();
@@ -61,6 +63,11 @@ function place(it, z) {
   el.className = `w g-${(i.style && i.style.glass) || 'dark'}${i.resizable ? ' rs' : ''}${el.classList.contains('drag') ? ' drag' : ''}${el.classList.contains('settle') ? ' settle' : ''}`;
   el.querySelector('.label').textContent = i.name;
 }
+// macOS's own desktop widgets: outlined while arranging, so you can see what Mural lines up with and keeps clear of
+function drawNative() {
+  nativeEl.innerHTML = '';
+  for (const r of native) { const d = document.createElement('div'); d.className = 'nw'; d.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`; d.innerHTML = '<span>macOS widget</span>'; nativeEl.appendChild(d); }
+}
 // the grid: faint cells while arranging, and where a dragged widget will land
 function drawGrid() {
   gridEl.innerHTML = '';
@@ -73,7 +80,12 @@ function drawGrid() {
 function snapRect(r, it) {
   if (!grid.on) { const s = (v) => Math.round(v / FREE) * FREE; return { x: s(r.x), y: s(r.y), w: Math.max(it.inst.minW || 80, s(r.w)), h: Math.max(it.inst.minH || 60, s(r.h)) }; }
   const span = (px, min) => Math.max(1, Math.round((px + grid.gap) / grid.step), Math.ceil(((min || 0) + grid.gap) / grid.step));
-  const cols = Math.min(grid.cols, span(r.w, it.inst.minW)), rows = Math.min(grid.rows, span(r.h, it.inst.minH));
+  let cols = Math.min(grid.cols, span(r.w, it.inst.minW)), rows = Math.min(grid.rows, span(r.h, it.inst.minH));
+  if (grid.families) { // macOS sizes only: small, medium, large, extra large
+    let best = null, bd = Infinity;
+    for (const [c, rr] of grid.families) { if (c > grid.cols || rr > grid.rows) continue; const d = Math.abs(c - cols) + Math.abs(rr - rows); if (d < bd) { bd = d; best = [c, rr]; } }
+    if (best) [cols, rows] = best;
+  }
   const col = Math.max(0, Math.min(grid.cols - cols, Math.round((r.x - grid.x0) / grid.step))), row = Math.max(0, Math.min(grid.rows - rows, Math.round((r.y - grid.y0) / grid.step)));
   return { x: grid.x0 + col * grid.step, y: grid.y0 + row * grid.step, w: cols * grid.step - grid.gap, h: rows * grid.step - grid.gap };
 }
@@ -90,7 +102,8 @@ function drag(e, it, mode) {
       : { x: start.x, y: start.y, w: Math.max(40, Math.min(W - start.x, start.w + dx)), h: Math.max(30, Math.min(Hh - start.y, start.h + dy)) };
     Object.assign(it.inst, r); place(it, Number(it.el.style.zIndex) - 10);
     target = snapRect(r, it);
-    const hit = [...items.values()].some((o) => o !== it && target.x < o.inst.x + o.inst.w && o.inst.x < target.x + target.w && target.y < o.inst.y + o.inst.h && o.inst.y < target.y + target.h);
+    const over = (o) => target.x < o.x + o.w && o.x < target.x + target.w && target.y < o.y + o.h && o.y < target.y + target.h;
+    const hit = [...items.values()].some((o) => o !== it && over({ x: o.inst.x, y: o.inst.y, w: o.inst.w, h: o.inst.h })) || native.some(over);
     ghost.style.cssText = `display:block;left:${target.x}px;top:${target.y}px;width:${target.w}px;height:${target.h}px`; ghost.classList.toggle('busy', hit);
   };
   const up = () => {

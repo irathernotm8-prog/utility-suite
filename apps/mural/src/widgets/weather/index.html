@@ -1,24 +1,60 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="mural://app/widget-base.css"><script src="mural://app/widget-sdk.js"></script>
 <style>
- .w-pad { gap: 6px; } .now { display: flex; align-items: center; gap: 12px; } .ic { font-size: 40px; line-height: 1; }
- .tmp { font: 200 42px/1 var(--display); } .cond { color: var(--dim); } .pl { font-weight: 600; }
- .days { display: flex; justify-content: space-between; margin-top: auto; } .day { text-align: center; font-size: 11.5px; color: var(--dim); } .day b { display: block; color: var(--fg); font-weight: 500; } .day i { display: block; font-style: normal; font-size: 18px; margin: 2px 0; }
- .err { color: var(--dim); margin: auto; text-align: center; }
-</style></head><body><div class="w-pad" id="v"><div class="err">Loading…</div></div>
+ body.sky { color: #fff; --fg: #fff; --dim: rgba(255,255,255,.78); --faint: rgba(255,255,255,.5); --line: rgba(255,255,255,.18); }
+ body.sky.clear-day { background: linear-gradient(180deg, #2f7fd8, #5aa4ef); } body.sky.clear-night { background: linear-gradient(180deg, #0b1530, #23315a); }
+ body.sky.cloud-day { background: linear-gradient(180deg, #5b7593, #8aa1b9); } body.sky.cloud-night { background: linear-gradient(180deg, #1c2333, #3a4458); }
+ body.sky.rain-day { background: linear-gradient(180deg, #3d5268, #64788d); } body.sky.rain-night { background: linear-gradient(180deg, #151c28, #2c3646); }
+ body.sky.storm-day, body.sky.storm-night { background: linear-gradient(180deg, #232733, #4a4c5c); }
+ body.sky.snow-day { background: linear-gradient(180deg, #7f93ab, #b4c2d3); } body.sky.snow-night { background: linear-gradient(180deg, #263147, #4d5a73); }
+ body.sky.fog-day, body.sky.fog-night { background: linear-gradient(180deg, #6f7884, #9aa2ac); }
+ #v { height: 100%; padding: var(--pad); display: flex; flex-direction: column; }
+ .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+ .pl { font-weight: 650; font-size: 14px; display: flex; align-items: center; gap: 4px; } .pl svg { width: 11px; height: 11px; }
+ .tmp { font: 300 44px/1.05 var(--rounded); letter-spacing: -.02em; }
+ .cond { text-align: right; font-size: 12px; } .cond i { display: block; font-style: normal; font-size: 22px; line-height: 1; margin-bottom: 4px; }
+ .hl { font-weight: 600; font-size: 12px; }
+ html[data-family=small] .top { flex-direction: column; gap: 0; } html[data-family=small] .tmp { font-size: 40px; }
+ html[data-family=small] .bottom { margin-top: auto; } html[data-family=small] .cond { text-align: left; } html[data-family=small] .cond i { font-size: 18px; margin: 0 0 2px; }
+ .hours { display: flex; justify-content: space-between; margin-top: auto; padding-top: 8px; }
+ .hr { text-align: center; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 3px; } .hr .h { color: var(--dim); font-weight: 600; } .hr i { font-style: normal; font-size: 17px; line-height: 1.1; } .hr b { font: 600 13px var(--rounded); }
+ .days { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; flex: 1; justify-content: space-around; }
+ .day { display: grid; grid-template-columns: 44px 24px 34px 1fr 34px; align-items: center; gap: 6px; font-size: 13px; } .day .lo { color: var(--dim); text-align: right; font-family: var(--rounded); } .day .hi { font-family: var(--rounded); font-weight: 600; }
+ .bar { height: 4px; border-radius: 4px; background: rgba(255,255,255,.18); position: relative; } .bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, #5ac8fa, #ffd60a, #ff9f0a); }
+ body:not(.sky) .bar { background: var(--fill2); }
+ .err { margin: auto; text-align: center; color: var(--dim); font-size: 12px; }
+</style></head><body><div id="v"><div class="err">Loading…</div></div>
 <script>
-const CODES = { 0: ['☀️', 'Clear'], 1: ['🌤️', 'Mostly clear'], 2: ['⛅', 'Partly cloudy'], 3: ['☁️', 'Cloudy'], 45: ['🌫️', 'Fog'], 48: ['🌫️', 'Fog'], 51: ['🌦️', 'Drizzle'], 53: ['🌦️', 'Drizzle'], 55: ['🌧️', 'Drizzle'], 61: ['🌧️', 'Rain'], 63: ['🌧️', 'Rain'], 65: ['🌧️', 'Heavy rain'], 71: ['🌨️', 'Snow'], 73: ['🌨️', 'Snow'], 75: ['❄️', 'Heavy snow'], 80: ['🌦️', 'Showers'], 81: ['🌧️', 'Showers'], 82: ['⛈️', 'Heavy showers'], 95: ['⛈️', 'Thunderstorms'], 96: ['⛈️', 'Storms, hail'], 99: ['⛈️', 'Storms, hail'] };
-const code = (c, night) => { const x = CODES[c] || ['🌡️', '']; return [night && c <= 1 ? '🌙' : x[0], x[1]]; };
-let t = 0;
+const CODES = { 0: ['☀️', 'Clear', 'clear'], 1: ['🌤️', 'Mostly clear', 'clear'], 2: ['⛅', 'Partly cloudy', 'cloud'], 3: ['☁️', 'Cloudy', 'cloud'], 45: ['🌫️', 'Fog', 'fog'], 48: ['🌫️', 'Fog', 'fog'], 51: ['🌦️', 'Drizzle', 'rain'], 53: ['🌦️', 'Drizzle', 'rain'], 55: ['🌧️', 'Drizzle', 'rain'], 56: ['🌧️', 'Freezing drizzle', 'rain'], 57: ['🌧️', 'Freezing drizzle', 'rain'], 61: ['🌧️', 'Rain', 'rain'], 63: ['🌧️', 'Rain', 'rain'], 65: ['🌧️', 'Heavy rain', 'rain'], 66: ['🌧️', 'Freezing rain', 'rain'], 67: ['🌧️', 'Freezing rain', 'rain'], 71: ['🌨️', 'Snow', 'snow'], 73: ['🌨️', 'Snow', 'snow'], 75: ['❄️', 'Heavy snow', 'snow'], 77: ['🌨️', 'Snow grains', 'snow'], 80: ['🌦️', 'Showers', 'rain'], 81: ['🌧️', 'Showers', 'rain'], 82: ['⛈️', 'Heavy showers', 'storm'], 85: ['🌨️', 'Snow showers', 'snow'], 86: ['🌨️', 'Snow showers', 'snow'], 95: ['⛈️', 'Thunderstorms', 'storm'], 96: ['⛈️', 'Storms, hail', 'storm'], 99: ['⛈️', 'Storms, hail', 'storm'] };
+const code = (c, night) => { const x = CODES[c] || ['🌡️', '', 'cloud']; return [night && c <= 2 ? (c === 2 ? '☁️' : '🌙') : x[0], x[1], x[2]]; };
+const PIN = '<svg viewBox="0 0 12 12"><path d="M6 1 L10.5 11 L6 8.6 L1.5 11 Z" fill="currentColor" transform="rotate(30 6 6)"/></svg>';
+let t = 0, cache = null;
 async function place() { const st = mural.settings;
   if (st.place) { const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&name=' + encodeURIComponent(st.place)); const j = await r.json(); if (!j.results || !j.results[0]) throw new Error('Couldn’t find “' + st.place + '”'); return { name: j.results[0].name, lat: j.results[0].latitude, lon: j.results[0].longitude }; }
   const l = await mural.location(); if (!l) throw new Error('Set your place in Mural › Settings › Time of day, or type a city in this widget’s settings'); return l; }
+function render() {
+  if (!cache) return; const { w, p } = cache, st = mural.settings, fam = mural.family;
+  const night = !w.current.is_day, [ic, cond, kind] = code(w.current.weather_code, night);
+  document.body.className = st.sky === false ? '' : 'sky ' + kind + '-' + (night ? 'night' : 'day');
+  const hi = Math.round(w.daily.temperature_2m_max[0]), lo = Math.round(w.daily.temperature_2m_min[0]);
+  let h = '<div class="top"><div><div class="pl w-ell">' + (p.name || 'Here') + ' ' + (st.place ? '' : PIN) + '</div><div class="tmp">' + Math.round(w.current.temperature_2m) + '°</div></div>'
+    + (fam === 'small' ? '</div><div class="bottom"><div class="cond"><i>' + ic + '</i>' + cond + '</div><div class="hl">H:' + hi + '° L:' + lo + '°</div></div>'
+      : '<div class="cond"><i>' + ic + '</i>' + cond + '<div class="hl">H:' + hi + '° L:' + lo + '°</div></div></div>');
+  if (fam !== 'small') { // the next six hours
+    const now = Date.now(); let k = w.hourly.time.findIndex((x) => new Date(x).getTime() >= now - 3600000); if (k < 0) k = 0;
+    h += '<div class="hours">' + Array.from({ length: 6 }, (_, i) => { const j = k + i; const d = new Date(w.hourly.time[j]); return '<div class="hr"><span class="h">' + (i === 0 ? 'Now' : d.toLocaleTimeString([], { hour: 'numeric' }).replace(' ', '')) + '</span><i>' + code(w.hourly.weather_code[j], !w.hourly.is_day[j])[0] + '</i><b>' + Math.round(w.hourly.temperature_2m[j]) + '°</b></div>'; }).join('') + '</div>';
+  }
+  if (fam === 'large' || fam === 'xl') { // the week, with Apple-style range bars
+    const n = Math.min(6, st.days || 5), mins = w.daily.temperature_2m_min.slice(0, n + 1), maxs = w.daily.temperature_2m_max.slice(0, n + 1), a = Math.min(...mins), b = Math.max(...maxs), span = Math.max(1, b - a);
+    h += '<div class="days">' + Array.from({ length: n }, (_, i) => { const j = i + 1, d = new Date(w.daily.time[j] + 'T12:00'), l = w.daily.temperature_2m_min[j], u = w.daily.temperature_2m_max[j];
+      return '<div class="day"><b>' + d.toLocaleDateString([], { weekday: 'short' }) + '</b><span>' + code(w.daily.weather_code[j])[0] + '</span><span class="lo">' + Math.round(l) + '°</span><div class="bar"><i style="left:' + ((l - a) / span * 100) + '%;right:' + ((b - u) / span * 100) + '%"></i></div><span class="hi">' + Math.round(u) + '°</span></div>'; }).join('') + '</div>';
+  }
+  v.innerHTML = h;
+}
 async function load() { clearTimeout(t); if (mural.paused) return;
   try { const st = mural.settings, p = await place(), f = st.units === '°C' ? 'celsius' : 'fahrenheit';
-    const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.lat + '&longitude=' + p.lon + '&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7&temperature_unit=' + f);
-    const w = await r.json(); const [ic, cond] = code(w.current.weather_code, !w.current.is_day);
-    let h = '<div class="now"><div class="ic">' + ic + '</div><div><div class="tmp">' + Math.round(w.current.temperature_2m) + '°</div></div><div><div class="pl">' + (p.name || '') + '</div><div class="cond">' + cond + ' · H ' + Math.round(w.daily.temperature_2m_max[0]) + '° L ' + Math.round(w.daily.temperature_2m_min[0]) + '°</div></div></div>';
-    const n = Math.min(6, st.days ?? 4); if (n) { h += '<div class="days">'; for (let i = 1; i <= n; i++) { const d = new Date(w.daily.time[i] + 'T12:00'); h += '<div class="day"><b>' + d.toLocaleDateString([], { weekday: 'short' }) + '</b><i>' + code(w.daily.weather_code[i])[0] + '</i>' + Math.round(w.daily.temperature_2m_max[i]) + '° <span style="opacity:.6">' + Math.round(w.daily.temperature_2m_min[i]) + '°</span></div>'; } h += '</div>'; }
-    v.innerHTML = h; t = setTimeout(load, 20 * 60000);
-  } catch (e) { v.innerHTML = '<div class="err">' + e.message + '</div>'; t = setTimeout(load, 5 * 60000); } }
-mural.ready().then(load); mural.on('settings', load); mural.on('resume', load); mural.on('pause', () => clearTimeout(t));
+    const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.lat + '&longitude=' + p.lon + '&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7&temperature_unit=' + f);
+    const w = await r.json(); if (!r.ok || !w.current || !w.hourly || !w.daily) throw new Error('Couldn’t load the weather' + (w && w.reason ? ': ' + w.reason : '. Check the connection.'));
+    cache = { w, p }; render(); t = setTimeout(load, 20 * 60000);
+  } catch (e) { document.body.className = ''; v.innerHTML = '<div class="err">' + e.message + '</div>'; t = setTimeout(load, 5 * 60000); } }
+mural.ready().then(load); mural.on('settings', load); mural.on('resize', render); mural.on('resume', load); mural.on('pause', () => clearTimeout(t));
 </script></body></html>

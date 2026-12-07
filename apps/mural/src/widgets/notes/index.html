@@ -1,15 +1,22 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="mural://app/widget-base.css"><script src="mural://app/widget-sdk.js"></script>
 <style>
- .w-pad { gap: 8px; } #title { border: 0; background: transparent; padding: 0; font-size: 11px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); width: 100%; }
- textarea { flex: 1; resize: none; border: 0; background: transparent; padding: 0; line-height: 1.5; } textarea:focus { border: 0; }
- #s { font-size: 10.5px; color: var(--faint); text-align: right; height: 12px; }
- body.t-yellow { background: rgba(255, 214, 102, .22); } body.t-mint { background: rgba(102, 230, 180, .18); } body.t-rose { background: rgba(255, 140, 170, .2); } body.t-sky { background: rgba(110, 180, 255, .2); }
-</style></head><body><div class="w-pad"><input id="title" spellcheck="false"><textarea id="ta" placeholder="Write something…"></textarea><div id="s"></div></div>
+ .w-pad { gap: 6px; }
+ .top { display: flex; align-items: center; gap: 8px; }
+ #title { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; font: 650 12px/1.2 var(--font); text-transform: uppercase; letter-spacing: .02em; color: var(--accent); }
+ #title:focus { background: transparent; }
+ #when { font-size: 11px; color: var(--faint); white-space: nowrap; }
+ textarea { flex: 1; resize: none; border: 0; background: transparent; padding: 0; line-height: 1.45; } textarea:focus { background: transparent; border: 0; }
+ .foot { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--faint); height: 13px; }
+ html[data-family=small] .foot, html[data-family=small] #when { display: none; }
+ body.t-yellow { background: rgba(255, 214, 10, .16); } body.t-mint { background: rgba(52, 199, 89, .15); } body.t-rose { background: rgba(255, 105, 140, .16); } body.t-sky { background: rgba(90, 200, 250, .16); } body.t-lilac { background: rgba(177, 140, 255, .17); }
+</style></head><body><div class="w-pad"><div class="top"><input id="title" spellcheck="false" aria-label="Title"><span id="when"></span></div><textarea id="ta" placeholder="Write something…"></textarea><div class="foot"><span id="wc"></span><span id="s"></span></div></div>
 <script>
-let t = 0;
-function apply() { const st = mural.settings; title.value = st.title || 'Notes'; ta.style.fontSize = (st.size || 14) + 'px'; document.body.className = 't-' + (st.tint || 'none'); }
-mural.ready().then(async () => { apply(); ta.value = (await mural.storage.get('text')) || ''; });
-ta.addEventListener('input', () => { clearTimeout(t); s.textContent = ''; t = setTimeout(async () => { await mural.storage.set('text', ta.value); s.textContent = 'Saved'; setTimeout(() => (s.textContent = ''), 1200); }, 400); });
+let t = 0, edited = 0;
+const ago = (ms) => { if (!ms) return ''; const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return 'Just now'; if (m < 60) return m + ' min ago'; const d = new Date(ms), today = new Date(); return d.toDateString() === today.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
+function counts() { const w = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0; wc.textContent = w ? w + (w === 1 ? ' word' : ' words') : ''; when.textContent = ago(edited); }
+function apply() { const st = mural.settings; title.value = st.title || 'Notes'; ta.style.fontSize = (st.size || 14) + 'px'; document.body.className = 't-' + (st.tint || 'none'); document.documentElement.style.setProperty('--accent', st.accent || '#ffd60a'); counts(); }
+mural.ready().then(async () => { const d = (await mural.storage.get()) || {}; ta.value = d.text || ''; edited = d.edited || 0; apply(); });
+ta.addEventListener('input', () => { clearTimeout(t); s.textContent = ''; edited = Date.now(); counts(); t = setTimeout(async () => { await mural.storage.set('text', ta.value); await mural.storage.set('edited', edited); s.textContent = 'Saved'; setTimeout(() => (s.textContent = ''), 1200); }, 400); });
 title.addEventListener('change', () => mural.saveSettings({ title: title.value }));
-mural.on('settings', apply);
+mural.on('settings', apply); setInterval(() => { if (!mural.paused) counts(); }, 60000);
 </script></body></html>

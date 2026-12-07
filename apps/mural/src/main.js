@@ -13,7 +13,7 @@ const connectors = require('./connectors');
 const ai = require('./ai');
 const { makeHandlers } = require('./mcp-handlers');
 const { Widgets } = require('./core/widgets');
-const { WidgetLayer } = require('./widget-host');
+const { WidgetLayer, gridSetting } = require('./widget-host');
 
 const isMac = process.platform === 'darwin', isWin = process.platform === 'win32';
 const E2E = process.env.MURAL_E2E || null;
@@ -89,7 +89,7 @@ function createWindow(page) {
   if (win && !win.isDestroyed()) { if (page) send('goto', page); win.show(); win.focus(); if (isMac && app.dock) app.dock.show(); return win; }
   win = new BrowserWindow({
     width: 1320, height: 860, minWidth: 980, minHeight: 640, show: false, title: 'Mural',
-    backgroundColor: '#0b0d12', titleBarStyle: isMac ? 'hiddenInset' : 'hidden', titleBarOverlay: isWin ? { color: '#0b0d12', symbolColor: '#e8ebf2', height: 40 } : undefined,
+    backgroundColor: '#050608', titleBarStyle: isMac ? 'hiddenInset' : 'hidden', titleBarOverlay: isWin ? { color: '#050608', symbolColor: '#e8ebf2', height: 40 } : undefined,
     trafficLightPosition: { x: 16, y: 14 }, icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, spellcheck: false }
   });
@@ -319,7 +319,7 @@ async function renderWidget({ type, settings = null, w = null, h = null, wait = 
     return { png: img.toPNG(), jpeg: img.toJPEG(86), size: img.getSize(), errors };
   } finally { widgets.dropTemp(inst.id); if (!pw.isDestroyed()) pw.destroy(); }
 }
-function widgetState() { const s = store.get(); return { grid: s.widgetGrid || 'medium', enabled: s.widgetsEnabled !== false, wallpaper: !!s.enabled, types: widgets.types(), instances: widgets.instances(), layer: layer.status(), displays: screen.getAllDisplays().map((d, i) => ({ key: String(d.id), label: d.label || (d.id === screen.getPrimaryDisplay().id ? 'Main display' : `Display ${i + 1}`), bounds: d.bounds })) }; }
+function widgetState() { const s = store.get(); return { grid: gridSetting(s), platform: process.platform, native: layer.native ? layer.native.length : 0, enabled: s.widgetsEnabled !== false, wallpaper: !!s.enabled, types: widgets.types(), instances: widgets.instances(), layer: layer.status(), displays: screen.getAllDisplays().map((d, i) => ({ key: String(d.id), label: d.label || (d.id === screen.getPrimaryDisplay().id ? 'Main display' : `Display ${i + 1}`), bounds: d.bounds })) }; }
 function sendWidgets() { send('widgets', widgetState()); }
 function reloadWidgetFrames() { for (const L of layer.layers.values()) if (L.win && !L.win.isDestroyed()) L.win.webContents.reload(); }
 const WIDGET_TEMPLATE = `<!doctype html>
@@ -384,6 +384,8 @@ function startLink() {
 app.whenReady().then(async () => {
   schema = await import(pathToFileURL(path.join(RENDERER, 'runtime', 'schema.js')).href);
   store = new Store(app.getPath('userData'));
+  // 0.4.0: on a Mac, widgets line up with macOS's own by default (once; choosing another grid afterwards sticks)
+  if (isMac && !store.get().gridMacos) store.set({ gridMacos: true, ...(store.get().widgetGrid === 'medium' ? { widgetGrid: 'macos' } : {}) });
   library = new Library({ builtinDir: path.join(__dirname, 'builtin'), userDir: userWallpapers(), thumbDir: path.join(app.getPath('userData'), 'thumbs'), schema });
   registerProtocol();
   nativeTheme.themeSource = 'dark';

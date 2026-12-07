@@ -2,42 +2,51 @@
 <html><head><meta charset="utf-8"><title>Mural widgets</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' mural:; img-src 'self' mural: data:; style-src 'self' 'unsafe-inline'; frame-src mural:">
 <style>
+  /* Arranging uses Concourse's look in Mural's violet lamp. Cards take the grid's corner radius (--wr): 28 pt when
+     matching macOS, like its own widgets. */
+  :root { --wr: 18px; --lamp: #b18cff; --lamp-hi: #d4c2ff; --lamp-rgb: 177, 140, 255; --lamp-ink: #120a26; --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace; --glow: 0 0 6px rgba(var(--lamp-rgb), .55), 0 0 18px rgba(var(--lamp-rgb), .22); }
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; font: 12px -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; }
-  #scrim { z-index: 1; position: fixed; inset: 0; background: rgba(6, 8, 14, .38); opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #scrim { z-index: 1; position: fixed; inset: 0; background: rgba(4, 5, 8, .5); opacity: 0; transition: opacity .2s; pointer-events: none; }
   body.edit #scrim { opacity: 1; }
-  .w { position: absolute; border-radius: 18px; transition: box-shadow .2s, transform .15s; }
+  .w { position: absolute; border-radius: var(--wr); transition: box-shadow .2s, transform .15s; }
   .w.settle { transition: left .24s cubic-bezier(.2,.9,.3,1.15), top .24s cubic-bezier(.2,.9,.3,1.15), width .24s, height .24s, box-shadow .2s; }
   #grid { position: absolute; display: none; z-index: 2; pointer-events: none; }
   body.edit #grid { display: grid; }
-  #grid i { border-radius: 14px; background: rgba(255,255,255,.035); box-shadow: 0 0 0 1px rgba(255,255,255,.06) inset; }
-  #ghost { position: absolute; display: none; z-index: 99990; border-radius: 18px; background: rgba(143,128,255,.18); box-shadow: 0 0 0 2px rgba(170,160,255,.85) inset; pointer-events: none; transition: left .1s, top .1s, width .1s, height .1s; }
-  #ghost.busy { background: rgba(255,179,107,.14); box-shadow: 0 0 0 2px rgba(255,179,107,.8) inset; }
+  #grid i { border-radius: calc(var(--wr) - 4px); background: rgba(255,255,255,.025); box-shadow: 0 0 0 1px rgba(var(--lamp-rgb), .14) inset; }
+  #native { position: absolute; inset: 0; z-index: 3; pointer-events: none; display: none; }
+  body.edit #native { display: block; }
+  #native .nw { position: absolute; border-radius: var(--wr); background: repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 6px, transparent 6px 12px); box-shadow: 0 0 0 1.5px rgba(255,255,255,.35) inset; display: grid; place-items: center; }
+  #native .nw span { font: 700 10px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: rgba(255,255,255,.75); padding: 5px 8px; border-radius: 6px; background: rgba(0,0,0,.55); }
+  #ghost { position: absolute; display: none; z-index: 99990; border-radius: var(--wr); background: rgba(var(--lamp-rgb), .16); box-shadow: 0 0 0 2px rgba(var(--lamp-rgb), .9) inset, 0 0 24px rgba(var(--lamp-rgb), .35); pointer-events: none; transition: left .1s, top .1s, width .1s, height .1s; }
+  #ghost.busy { background: rgba(255,106,92,.14); box-shadow: 0 0 0 2px rgba(255,106,92,.85) inset; }
   .w > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: inherit; background: transparent; color-scheme: normal; }
-  .w.g-dark { background: rgba(14, 17, 26, .66); box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 18px 44px rgba(0,0,0,.35); }
-  .w.g-light { background: rgba(246, 247, 251, .78); box-shadow: 0 0 0 1px rgba(255,255,255,.6) inset, 0 18px 44px rgba(0,0,0,.22); }
-  .w.g-solid { background: #12151e; box-shadow: 0 0 0 1px rgba(255,255,255,.07) inset, 0 18px 44px rgba(0,0,0,.4); }
+  /* cards: dark and light glass like macOS's widgets, a solid card, or none */
+  .w.g-dark { background: rgba(22, 23, 28, .72); box-shadow: 0 0 0 .5px rgba(255,255,255,.16) inset, 0 1px 0 rgba(255,255,255,.06) inset, 0 12px 34px rgba(0,0,0,.32); }
+  .w.g-light { background: rgba(246, 246, 248, .8); box-shadow: 0 0 0 .5px rgba(255,255,255,.7) inset, 0 12px 34px rgba(0,0,0,.2); }
+  .w.g-solid { background: #15161b; box-shadow: 0 0 0 .5px rgba(255,255,255,.1) inset, 0 12px 34px rgba(0,0,0,.38); }
   .w.g-clear { background: transparent; }
-  .shield { position: absolute; inset: 0; display: none; border-radius: inherit; cursor: grab; outline: 1.5px dashed rgba(170, 160, 255, .9); outline-offset: 3px; }
+  .shield { position: absolute; inset: 0; display: none; border-radius: inherit; cursor: grab; outline: 1.5px dashed rgba(var(--lamp-rgb), .9); outline-offset: 3px; }
   body.edit .shield { display: block; }
-  body.edit .w.g-dark, body.edit .w.g-clear { background: rgba(14, 17, 26, .9); } body.edit .w.g-light { background: rgba(246, 247, 251, .94); }
+  body.edit .w.g-dark, body.edit .w.g-clear { background: rgba(18, 19, 24, .92); } body.edit .w.g-light { background: rgba(246, 247, 251, .94); }
   body.edit .w { animation: wob .32s ease-in-out infinite alternate; }
-  body.edit .w.drag { animation: none; cursor: grabbing; box-shadow: 0 30px 70px rgba(0,0,0,.5); z-index: 99999 !important; }
+  body.edit .w.drag { animation: none; cursor: grabbing; box-shadow: 0 30px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(var(--lamp-rgb), .6); z-index: 99999 !important; }
   @keyframes wob { from { transform: rotate(-.25deg); } to { transform: rotate(.25deg); } }
-  .bar { position: absolute; top: -14px; right: -10px; display: none; gap: 6px; }
+  .bar { position: absolute; top: -12px; right: -8px; display: none; gap: 6px; }
   body.edit .bar { display: flex; }
-  .bar button { width: 26px; height: 26px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; background: #f2f3f8; color: #111; box-shadow: 0 4px 14px rgba(0,0,0,.4); font: 600 13px system-ui; }
-  .bar button.x { background: #ff5a6e; color: #fff; }
-  .label { position: absolute; left: 0; right: 0; bottom: -24px; text-align: center; font-weight: 600; text-shadow: 0 1px 6px rgba(0,0,0,.7); display: none; white-space: nowrap; }
+  .bar button { width: 26px; height: 26px; border-radius: 8px; border: 1px solid #262a35; display: grid; place-items: center; cursor: pointer; background: #12141a; color: var(--lamp); box-shadow: 0 4px 14px rgba(0,0,0,.5); font: 700 12px system-ui; }
+  .bar button.x { background: #ff6a5c; border-color: transparent; color: #1d0705; box-shadow: 0 0 12px rgba(255,106,92,.45); }
+  .label { position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%); padding: 4px 8px; border-radius: 6px; background: #0c0d11; border: 1px solid rgba(var(--lamp-rgb), .45); font: 700 9px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--lamp); text-shadow: var(--glow); display: none; white-space: nowrap; z-index: 2; }
   body.edit .label { display: block; }
-  .grip { position: absolute; right: -6px; bottom: -6px; width: 18px; height: 18px; border-radius: 6px; background: #f2f3f8; box-shadow: 0 2px 8px rgba(0,0,0,.4); cursor: nwse-resize; display: none; }
+  .grip { position: absolute; right: -6px; bottom: -6px; width: 16px; height: 16px; border-radius: 5px; background: var(--lamp); box-shadow: var(--glow); cursor: nwse-resize; display: none; }
   body.edit .w.rs .grip { display: block; }
-  #done { z-index: 100000; position: fixed; top: 46px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 99px; background: rgba(22, 25, 36, .92); box-shadow: 0 12px 40px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.1) inset; font-size: 13px; }
+  #done { z-index: 100000; position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 14px; padding: 7px 7px 7px 16px; border-radius: 12px; background: linear-gradient(180deg, #121419, #0c0d11); border: 1px solid #262a35; box-shadow: 0 16px 50px rgba(0,0,0,.6), 0 0 40px rgba(var(--lamp-rgb), .1); font: 600 10.5px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #a8a293; }
+  #done b { color: var(--lamp); text-shadow: var(--glow); }
   body.edit #done { display: flex; }
-  #done button { border: 0; border-radius: 99px; padding: 7px 16px; background: linear-gradient(135deg, #7d6bff, #4fa3ff); color: #fff; font: 600 13px system-ui; cursor: pointer; }
-  #empty { z-index: 100000; position: fixed; inset: 0; display: none; place-items: center; font-size: 15px; color: rgba(255,255,255,.85); text-shadow: 0 2px 10px rgba(0,0,0,.6); pointer-events: none; }
+  #done button { border: 0; border-radius: 8px; padding: 8px 16px; background: var(--lamp); color: var(--lamp-ink); font: 800 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; cursor: pointer; box-shadow: 0 0 18px rgba(var(--lamp-rgb), .4); }
+  #empty { z-index: 100000; position: fixed; inset: 0; display: none; place-items: center; font: 700 12px/1.6 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.8); text-shadow: 0 2px 10px rgba(0,0,0,.6); pointer-events: none; }
   body.edit.none #empty { display: grid; }
 </style></head>
-<body><div id="scrim"></div><div id="grid"></div><div id="ghost"></div><div id="layer"></div>
-<div id="done"><span>Drag to move · corner to resize · they snap to the grid · <b>Esc</b> when finished</span><button id="doneBtn">Done</button></div>
+<body><div id="scrim"></div><div id="grid"></div><div id="native"></div><div id="ghost"></div><div id="layer"></div>
+<div id="done"><span>Drag to move · corner to resize · <b>they snap to the grid</b> · Esc when finished</span><button id="doneBtn">Done</button></div>
 <div id="empty">Add widgets from Mural’s Widgets page — they’ll appear here.</div>
 <script type="module" src="./widgets.js"></script></body></html>

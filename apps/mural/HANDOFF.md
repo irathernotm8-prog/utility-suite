@@ -70,6 +70,39 @@ Ship: bump `version` in `package.json`, then `./utility note mural "what changed
 - Grid maths are pure in `core/widgets.js` (`gridFor`, `snapToGrid`, `nearestFree`, `Widgets.arrange`); the layer page
   only previews (ghost) and main decides the final cells. `npm test` 13 checks; `ui.js` 54.
 
+## 0.4.0: lines up with macOS's own widgets, upgraded widgets, Concourse's look
+
+- **"Match macOS" grid** (`widgetGrid: 'macos'`, the default on a Mac; existing Macs on Medium were switched once,
+  `gridMacos` marks it). It copies the grid macOS uses for its desktop widgets: each native widget is a 180 pt window
+  owned by Notification Center (CG layer −2147483601 on macOS 27) with 8 pt of margin all round, so the widget itself is
+  164 × 164 / 344 × 164 / 344 × 344 / 704 × 344, 16 pt apart, ~28 pt corners, and the first one sits 16 pt in from the
+  top-left of the work area. Sources: an AeroSpace report listing the real window frames (8,41 180×180 etc. on a
+  1512 × 982 Mac) and two app projects that measured 164/344 widget sizes on macOS 27. Only those four sizes exist on this
+  grid (`fitFamily`); the maths is pure in `core/widgets.js` and `npm test` checks it against that real layout.
+- **Detecting macOS's widgets.** The Mac helper (`platform/mac.js`, JXA) already reads the window list every 1.5 s; it now
+  also reports Notification Center windows below the normal level that are 120–1000 × 120–600 pt (`native` on the
+  `cover` event; window bounds need no permission). `WidgetLayer.nativeOn(display)` turns them into visible rects (minus
+  the 8 pt margin). `Widgets.arrange(…, native)` lines the grid up with the first one (`anchor`, so freely placed ones
+  from 14.1+ work too), counts their cells as taken (`cellsUnder`) and never puts a Mural widget on them. Arranging shows
+  them hatched as "macOS widget". **Check first on a real Mac:** add a couple of native widgets, then Mural ones, and
+  check they share the same lines and gaps; `list_widgets` reports `nativeWidgets`. If macOS changes the owner name or
+  sizes, the filter in the JXA is the place.
+- **Widgets.** The SDK sets `mural.family` / `<html data-family>` (small, medium, large, xl, from the size) and
+  `widget-base.css` has 16 pt padding, rounded numerals and `.only-small` / `.only-medium` / `.only-large` / `.not-small`.
+  Every built-in has its own small / medium / large layout and starts at a native size: Clock (world clocks), Calendar
+  (big date / date + month / month with week numbers), Weather (sky backgrounds by condition and time of day, next six
+  hours, the week with range bars), To-do (Reminders-like, big count), Notes (last edited, word count), System (CPU history
+  in large, uptime, load), Focus timer (15/25/50 presets, today's sessions), Countdown (more countdowns, hours and minutes
+  in the last two days), Shortcuts (app-style tiles, optional emoji), Scenes (Next scene in small). Settings keys are
+  unchanged, so widgets already on the desktop keep theirs; Claude's `widget_guide` explains the sizes.
+- **Look.** The app is Concourse's dark hall in Mural's violet lamp (`src/renderer/hall.css` over `app.css`; `flap.js` is
+  a copy of Concourse's): split-flap page titles, a slim rail, and a ticker along the bottom with what's on the desktop and
+  Pause (`#now` and `#pauseBtn` moved there). Arranging widgets uses the same look. Wallpapers and widgets keep their own
+  colours.
+- Tests: `npm test` 14 (adds the macOS grid against the real layout). `test/e2e/ui.js` 54 checks; the click-through
+  checks now compare against where the pointer is, since bigger default widgets can sit under it. Three shader checks
+  fail under Xvfb's SwiftShader in this container (they did before 0.4.0 too).
+
 ## Rules specific to Mural
 
 - **The runtime is shared.** `src/renderer/runtime/*` runs on the desktop, in the Studio, on Library cards and in

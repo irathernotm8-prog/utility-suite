@@ -181,6 +181,38 @@ test('widget grid: cells fit the work area, snapping, nearest free spot, no over
   W.arrange('1', b, area, 'off'); assert(W.instances('1').every((a) => a.x + a.w <= b.width), 'free placement keeps them on screen');
 });
 
+test('macOS grid: same cells as macOS’s own widgets, native sizes only, lines up with them and keeps off them', () => {
+  const { Widgets, gridFor, snapToGrid, cellsUnder, NATIVE_INSET } = require('../src/core/widgets');
+  // measured on a real Mac (1512 × 982, menu bar 33 pt): Notification Center's widget windows sit at (8,41), (188,41),
+  // (8,221) … sized 180 × 180 (small) and 360 × 180 (medium); the widget inside is 8 pt smaller on every side
+  const area = { x: 0, y: 33, width: 1512, height: 879 };
+  const G = gridFor(area, 'macos');
+  assert(G.native && G.cell === 164 && G.gap === 16 && G.step === 180 && G.radius === 28, JSON.stringify(G));
+  assert.deepStrictEqual([G.x0, G.y0], [8 + NATIVE_INSET, 41 + NATIVE_INSET], 'first cell where macOS puts its first widget');
+  const win = [[8, 41, 180, 180], [188, 41, 180, 180], [8, 221, 360, 180], [8, 401, 360, 360]];
+  const nat = win.map(([x, y, w, h]) => ({ x: x + NATIVE_INSET, y: y + NATIVE_INSET, w: w - 2 * NATIVE_INSET, h: h - 2 * NATIVE_INSET }));
+  assert.deepStrictEqual(nat.map((r) => [r.w, r.h]), [[164, 164], [164, 164], [344, 164], [344, 344]], 'native sizes');
+  assert.deepStrictEqual(nat.map((r) => cellsUnder(r, G)), [{ col: 0, row: 0, cols: 1, rows: 1 }, { col: 1, row: 0, cols: 1, rows: 1 }, { col: 0, row: 1, cols: 2, rows: 1 }, { col: 0, row: 2, cols: 2, rows: 2 }]);
+  // a widget macOS placed freely (14.1+) moves the grid onto its lines
+  const A = gridFor(area, 'macos', { x: 500, y: 300 }); assert.deepStrictEqual([(500 - A.x0) % 180, (300 - A.y0) % 180], [0, 0]); assert(A.x0 >= 8 && A.y0 >= area.y + 8);
+  // only small, medium, large and extra large
+  const sz = (w, h, mw = 0, mh = 0) => { const c = snapToGrid({ x: 900, y: 60, w, h }, G, mw, mh); return [c.cols, c.rows]; };
+  assert.deepStrictEqual(sz(300, 150), [2, 1]); assert.deepStrictEqual(sz(170, 170), [1, 1]); assert.deepStrictEqual(sz(340, 340), [2, 2]);
+  assert.deepStrictEqual(sz(180, 400), [2, 2], 'no 1×2: the nearest native size'); assert.deepStrictEqual(sz(700, 340), [4, 2]);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mural-m-'));
+  const W = new Widgets({ builtinDir: path.join(__dirname, '..', 'src', 'widgets'), userDir: path.join(tmp, 'W'), dataDir: tmp });
+  const b = { width: 1512, height: 982 };
+  for (const t of ['builtin/clock', 'builtin/notes', 'builtin/calendar', 'builtin/weather']) W.add(t, '1', b, { x: G.x0, y: G.y0 }); // all dropped on macOS's widgets
+  const R = W.arrange('1', b, area, 'macos', null, nat);
+  const ov = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+  for (const a of W.instances('1')) {
+    assert(nat.every((n) => !ov(a, n)), 'never on top of a macOS widget ' + JSON.stringify(a));
+    assert(R.families.some(([c, r]) => a.g.cols === c && a.g.rows === r), 'a native size');
+    assert(R.families.some(([c, r]) => a.w === c * 180 - 16 && a.h === r * 180 - 16), 'native pixel size');
+    assert.strictEqual((a.x - 16) % 180, 0); assert.strictEqual((a.y - 49) % 180, 0);
+  }
+});
+
 (async () => {
   let failed = 0;
   for (const t of tests) { try { await t.fn(); console.log('ok   ' + t.name); } catch (e) { failed++; console.log('FAIL ' + t.name + '\n     ' + (e.stack || e).toString().split('\n').slice(0, 3).join('\n     ')); } }

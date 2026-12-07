@@ -9,16 +9,21 @@ const { EventEmitter } = require('events');
 const os = require('os');
 const { shell } = require('electron');
 const { execFile } = require('child_process');
+const { NATIVE_INSET } = require('./core/widgets');
+/** The grid in use. "Match macOS" is the default on a Mac and only offered there (it's harmless anywhere else). */
+const gridSetting = (s) => s.widgetGrid || (process.platform === 'darwin' ? 'macos' : 'medium');
 
 class WidgetLayer extends EventEmitter {
   constructor({ electron, widgets, host, desktop, store, preload, log }) {
     super();
     this.e = electron; this.widgets = widgets; this.host = host; this.desktop = desktop; this.store = store; this.preload = preload; this.log = log || (() => {});
     this.layers = new Map(); // displayKey -> { win, display, ignoring, frozen, ready }
-    this.editing = false; this.hitTimer = 0; this.suite = new Map(); this.cpuPrev = null;
+    this.editing = false; this.hitTimer = 0; this.suite = new Map(); this.cpuPrev = null; this.native = [];
   }
   start() {
     this.host.on('state', () => this.followHost());
+    // macOS's own desktop widgets (from the desktop helper): the grid lines up with them and keeps off their cells
+    if (typeof this.desktop.on === 'function') this.desktop.on('native', (rects) => { this.native = rects || []; this.pushAll(); this.emit('changed'); });
     let deb = 0; this.host.on('displays', () => { clearTimeout(deb); deb = setTimeout(() => this.sync(), 400); });
     this.fitTimer = setInterval(() => { for (const L of this.layers.values()) this.fit(L); }, 5000);
     this.sync();
@@ -92,11 +97,19 @@ class WidgetLayer extends EventEmitter {
 
   /** The usable part of a display (not under the menu bar, Dock or taskbar), in the layer's own coordinates. */
   areaOf(d) { const b = d.bounds, w = d.workArea || b; return { x: w.x - b.x, y: w.y - b.y, width: w.width, height: w.height }; }
+  /** macOS's own widgets on display d: their visible rectangles (the window minus its 8 pt margin), layer coordinates. */
+  nativeOn(d) {
+    if (!d) return []; const b = d.bounds, I = NATIVE_INSET;
+    return (this.native || []).filter((r) => r.x + r.w / 2 >= b.x && r.x + r.w / 2 < b.x + b.width && r.y + r.h / 2 >= b.y && r.y + r.h / 2 < b.y + b.height)
+      .map((r) => ({ x: r.x - b.x + I, y: r.y - b.y + I, w: r.w - 2 * I, h: r.h - 2 * I })).sort((p, q) => p.y - q.y || p.x - q.x);
+  }
   /** Lay a display's widgets out (snapping them to the grid) and remember the rectangles for click-through. */
   layoutFor(k, moved = null) {
     const L = this.layers.get(k); const d = L ? L.display : this.displays().find((x) => this.key(x) === k);
     const b = d ? d.bounds : { width: 1440, height: 900 };
-    const G = this.widgets.arrange(k, { width: b.width, height: b.height }, d ? this.areaOf(d) : { x: 0, y: 0, width: b.width, height: b.height }, this.store.get().widgetGrid || 'medium', moved);
+    const native = this.nativeOn(d);
+    const G = this.widgets.arrange(k, { width: b.width, height: b.height }, d ? this.areaOf(d) : { x: 0, y: 0, width: b.width, height: b.height }, gridSetting(this.store.get()), moved, native);
+    G.native = native;
     const list = this.widgets.instances(k).sort((a, z) => a.z - z.z).map((i) => {
       const t = this.widgets.read(i.type); if (!t) return null;
       const c = G.on ? i : this.widgets.clamp(i, b);
@@ -108,7 +121,7 @@ class WidgetLayer extends EventEmitter {
   push(k, moved = null) {
     const L = this.layers.get(k); if (!L || !L.win || L.win.isDestroyed()) return;
     const s = this.store.get(); const widgets = this.layoutFor(k, moved);
-    L.win.webContents.send('wl:layout', { display: k, editing: this.editing, widgets, grid: L.grid, location: s.location, platform: process.platform });
+    L.win.webContents.send('wl:layout', { display: k, editing: this.editing, widgets, grid: L.grid, native: L.grid ? L.grid.native : [], location: s.location, platform: process.platform });
   }
   /** A widget was dragged or resized: it takes the nearest free cells to where it was dropped. */
   moved(id, rect) {
@@ -226,8 +239,8 @@ class WidgetLayer extends EventEmitter {
     });
   }
 
-  status() { return { editing: this.editing, layers: [...this.layers.values()].map((L) => ({ display: L.key, frozen: L.frozen, ignoring: L.ignoring, widgets: this.widgets.instances(L.key).length })) }; }
+  status() { return { editing: this.editing, native: (this.native || []).length, layers: [...this.layers.values()].map((L) => ({ display: L.key, frozen: L.frozen, ignoring: L.ignoring, widgets: this.widgets.instances(L.key).length })) }; }
   stop() { clearInterval(this.hitTimer); clearInterval(this.fitTimer); for (const k of [...this.layers.keys()]) this.closeLayer(k); for (const c of this.suite.values()) try { c.stop(); } catch (_) {} }
 }
 
-module.exports = { WidgetLayer };
+module.exports = { WidgetLayer, gridSetting };

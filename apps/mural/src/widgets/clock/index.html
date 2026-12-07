@@ -1,11 +1,24 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="mural://app/widget-base.css"><script src="mural://app/widget-sdk.js"></script>
 <style>
- body { display: grid; place-items: center; text-align: center; }
- #t { font: 200 clamp(28px, 30vmin, 120px)/1 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
- #t small { font-size: .38em; font-weight: 400; color: var(--dim); margin-left: .15em; letter-spacing: 0; }
- #d { margin-top: 6px; color: var(--dim); font-size: clamp(11px, 7vmin, 18px); letter-spacing: .06em; }
- #words { font: 500 clamp(16px, 11vmin, 34px)/1.15 var(--display); padding: 0 12px; } #words b { color: var(--accent); font-weight: 600; }
- svg { width: 88vmin; height: 88vmin; }
+ body { display: flex; }
+ #v { flex: 1; display: flex; align-items: center; gap: 18px; padding: var(--pad); min-width: 0; }
+ .main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+ .dig { font: 500 clamp(30px, 24vmin, 96px)/1 var(--rounded); letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+ .dig small { font-size: .34em; font-weight: 600; color: var(--dim); margin-left: .14em; letter-spacing: 0; }
+ .dig .s { font-size: .42em; color: var(--accent); margin-left: .06em; }
+ .date { margin-top: 8px; display: flex; gap: 6px; align-items: baseline; font-size: 13px; white-space: nowrap; }
+ .date b { color: var(--accent); font-weight: 650; text-transform: uppercase; font-size: 11.5px; letter-spacing: .03em; }
+ html[data-family=small] #v { justify-content: center; text-align: center; } html[data-family=small] .date { justify-content: center; flex-direction: column; align-items: center; gap: 2px; }
+ .words { font: 600 clamp(17px, 12vmin, 34px)/1.15 var(--display); letter-spacing: -.01em; } .words b { color: var(--accent); }
+ .dial { height: 100%; aspect-ratio: 1; flex: none; } html[data-family=small] .dial { margin: auto; }
+ .dial svg { width: 100%; height: 100%; }
+ .world { display: flex; flex-direction: column; gap: 8px; flex: none; width: 50%; border-left: 1px solid var(--line); padding-left: 14px; justify-content: center; }
+ .city { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; } .city b { font-weight: 600; } .city span { color: var(--dim); font-size: 11px; display: block; }
+ .city .t { font: 500 19px/1 var(--rounded); font-variant-numeric: tabular-nums; white-space: nowrap; } .city .w-ell { min-width: 0; }
+ html[data-family=small] .world { display: none; }
+ html[data-family=large] #v, html[data-family=xl] #v { flex-direction: column; align-items: stretch; justify-content: center; }
+ html[data-family=large] .world, html[data-family=xl] .world { width: auto; border-left: 0; border-top: 1px solid var(--line); padding: 14px 0 0; }
+ html[data-family=large] .dial { height: auto; width: 62%; margin: 0 auto; }
 </style></head><body><div id="v"></div>
 <script>
 let timer = 0;
@@ -14,20 +27,25 @@ function words(d) { const h = d.getHours(), m = d.getMinutes(), r = Math.round(m
   const hw = W[hh]; if (r === 0) return 'It’s <b>' + hw + '</b> o’clock';
   const n = { 5: 'five past', 10: 'ten past', 15: 'quarter past', 20: 'twenty past', 25: 'twenty-five past', 30: 'half past', 35: 'twenty-five to', 40: 'twenty to', 45: 'quarter to', 50: 'ten to', 55: 'five to' }[r];
   return 'It’s ' + n + ' <b>' + hw + '</b>'; }
-function analog(d, acc) { const s = d.getSeconds(), m = d.getMinutes() + s / 60, h = d.getHours() % 12 + m / 60;
-  const hand = (a, len, w, c) => { const r = (a - 90) * Math.PI / 180; return '<line x1="50" y1="50" x2="' + (50 + Math.cos(r) * len) + '" y2="' + (50 + Math.sin(r) * len) + '" stroke="' + c + '" stroke-width="' + w + '" stroke-linecap="round"/>'; };
-  let ticks = ''; for (let i = 0; i < 12; i++) { const r = i * 30 * Math.PI / 180; ticks += '<line x1="' + (50 + Math.sin(r) * 41) + '" y1="' + (50 - Math.cos(r) * 41) + '" x2="' + (50 + Math.sin(r) * 45) + '" y2="' + (50 - Math.cos(r) * 45) + '" stroke="var(--dim)" stroke-width="' + (i % 3 ? 1 : 2) + '"/>'; }
-  return '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="none" stroke="var(--line)"/>' + ticks + hand(h * 30, 24, 3.4, 'var(--fg)') + hand(m * 6, 35, 2.2, 'var(--fg)') + (mural.settings.seconds ? hand(s * 6, 38, 1, acc) : '') + '<circle cx="50" cy="50" r="2.6" fill="' + acc + '"/></svg>'; }
+function dial(d, acc, secs) { const s = d.getSeconds(), m = d.getMinutes() + s / 60, h = d.getHours() % 12 + m / 60;
+  const hand = (a, len, w, c, back = 0) => { const r = (a - 90) * Math.PI / 180; return '<line x1="' + (50 - Math.cos(r) * back) + '" y1="' + (50 - Math.sin(r) * back) + '" x2="' + (50 + Math.cos(r) * len) + '" y2="' + (50 + Math.sin(r) * len) + '" stroke="' + c + '" stroke-width="' + w + '" stroke-linecap="round"/>'; };
+  let t = ''; for (let i = 0; i < 60; i++) { const r = i * 6 * Math.PI / 180, big = i % 5 === 0; t += '<line x1="' + (50 + Math.sin(r) * (big ? 40 : 43)) + '" y1="' + (50 - Math.cos(r) * (big ? 40 : 43)) + '" x2="' + (50 + Math.sin(r) * 46) + '" y2="' + (50 - Math.cos(r) * 46) + '" stroke="' + (big ? 'var(--fg)' : 'var(--faint)') + '" stroke-width="' + (big ? 1.6 : .7) + '" stroke-linecap="round"/>'; }
+  const nums = [12, 3, 6, 9].map((n, i) => { const r = i * Math.PI / 2; return '<text x="' + (50 + Math.sin(r) * 32) + '" y="' + (50 - Math.cos(r) * 32 + 4) + '" text-anchor="middle" font-size="11" font-weight="600" fill="var(--fg)" font-family="ui-rounded, -apple-system, sans-serif">' + n + '</text>'; }).join('');
+  return '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" fill="var(--fill)"/>' + t + nums + hand(h * 30, 22, 3.6, 'var(--fg)', 4) + hand(m * 6, 34, 2.6, 'var(--fg)', 4) + (secs ? hand(s * 6, 40, 1, acc, 8) : '') + '<circle cx="50" cy="50" r="2.8" fill="' + acc + '"/><circle cx="50" cy="50" r="1.1" fill="var(--fg)"/></svg>'; }
+const cities0 = (st) => (st.cities || []).some((l) => String(l).includes('|'));
+function fmt(d, st, tz) { const o = { hour: st.h24 ? '2-digit' : 'numeric', minute: '2-digit', hour12: !st.h24 }; if (tz) o.timeZone = tz; return d.toLocaleTimeString([], o); }
+function offsetLabel(tz, d, short) { try { const a = new Date(d.toLocaleString('en-US', { timeZone: tz })), b = new Date(d.toLocaleString('en-US')); const h = Math.round((a - b) / 3600000); const day = a.getDate() !== b.getDate() ? (a > b ? 'Tomorrow' : 'Yesterday') : 'Today'; const off = h === 0 ? 'same time' : (h > 0 ? '+' : '') + h + 'h'; return short ? (day === 'Today' ? off : day.slice(0, 3) + ' ' + off) : day + ', ' + off; } catch (_) { return ''; } }
 function draw() {
-  const st = mural.settings, d = new Date(), acc = st.accent || '#8f80ff'; document.documentElement.style.setProperty('--accent', acc);
-  const date = st.date ? '<div id="d">' + d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }) + '</div>' : '';
-  let html;
-  if (st.style === 'analog') html = analog(d, acc);
-  else if (st.style === 'words') html = '<div id="words">' + words(d) + '</div>' + date;
-  else { const o = { hour: st.h24 ? '2-digit' : 'numeric', minute: '2-digit', hour12: !st.h24 }; let t = d.toLocaleTimeString([], o).replace(/\s?(AM|PM)$/i, (x) => '<small>' + x.trim() + '</small>');
-    if (st.seconds) t = t.replace(/(<small>|$)/, '<small style="margin-left:.1em">:' + String(d.getSeconds()).padStart(2, '0') + '</small>$1'); html = '<div id="t">' + t + '</div>' + date; }
-  v.innerHTML = html;
+  const st = mural.settings, d = new Date(), acc = st.accent || '#ff9f0a', fam = mural.family; document.documentElement.style.setProperty('--accent', acc);
+  const date = st.date === false ? '' : '<div class="date"><b>' + d.toLocaleDateString([], { weekday: fam === 'small' ? 'short' : 'long' }) + '</b><span class="w-dim">' + d.toLocaleDateString([], { month: fam === 'medium' && cities0(st) ? 'short' : 'long', day: 'numeric' }) + '</span></div>';
+  let main;
+  if (st.style === 'analog') main = '<div class="dial">' + dial(d, acc, st.seconds) + '</div>';
+  else if (st.style === 'words') main = '<div class="main"><div class="words">' + words(d) + '</div>' + date + '</div>';
+  else { let t = fmt(d, st).replace(/\s?(AM|PM)$/i, (x) => '<small>' + x.trim() + '</small>'); if (st.seconds) t = t.replace(/(<small>|$)/, '<span class="s">' + String(d.getSeconds()).padStart(2, '0') + '</span>$1'); main = '<div class="main"><div class="dig">' + t + '</div>' + date + '</div>'; }
+  const cities = (st.cities || []).map((l) => String(l).split('|').map((x) => x.trim())).filter((x) => x[0] && x[1]).slice(0, fam === 'large' || fam === 'xl' ? 4 : 3);
+  const world = fam !== 'small' && cities.length ? '<div class="world">' + cities.map(([n, tz]) => { let t = ''; try { t = fmt(d, st, tz).replace(/\s?(AM|PM)$/i, (x) => '<small style="font-size:.55em;color:var(--dim)">' + x.trim() + '</small>'); } catch (_) { t = '?'; } return '<div class="city"><div class="w-ell"><b>' + n + '</b><span>' + offsetLabel(tz, d, fam === 'medium') + '</span></div><div class="t">' + t + '</div></div>'; }).join('') + '</div>' : '';
+  v.innerHTML = main + world;
 }
 function tick() { clearTimeout(timer); if (mural.paused) return; draw(); const d = new Date(); const fine = mural.settings.seconds || mural.settings.style === 'analog'; timer = setTimeout(tick, fine ? 1000 - d.getMilliseconds() + 5 : (60 - d.getSeconds()) * 1000 - d.getMilliseconds() + 20); }
-mural.ready().then(tick); mural.on('settings', tick); mural.on('resume', tick); mural.on('pause', () => clearTimeout(timer));
+mural.ready().then(tick); mural.on('settings', tick); mural.on('resize', tick); mural.on('resume', tick); mural.on('pause', () => clearTimeout(timer));
 </script></body></html>

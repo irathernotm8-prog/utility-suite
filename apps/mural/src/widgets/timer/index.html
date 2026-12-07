@@ -1,25 +1,41 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="mural://app/widget-base.css"><script src="mural://app/widget-sdk.js"></script>
 <style>
- body { display: grid; place-items: center; } .wrap { position: relative; width: 82vmin; height: 82vmin; }
- svg { width: 100%; height: 100%; transform: rotate(-90deg); } circle { fill: none; stroke-width: 5; } .bg { stroke: var(--fill2); } .fg { stroke: var(--accent); stroke-linecap: round; }
- .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
- #t { font: 200 clamp(22px, 17vmin, 54px)/1 var(--display); font-variant-numeric: tabular-nums; } #m { font-size: 11px; color: var(--dim); letter-spacing: .08em; text-transform: uppercase; }
- .btns { display: flex; gap: 6px; margin-top: 6px; } .btns button { border: 0; border-radius: 99px; background: var(--fill2); padding: 4px 12px; font-size: 12px; } .btns button.p { background: var(--accent); color: #fff; }
-</style></head><body><div class="wrap"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" id="ring" cx="50" cy="50" r="45"/></svg>
-<div class="mid"><div id="m">Focus</div><div id="t">25:00</div><div class="btns"><button class="p" id="go">Start</button><button id="rs">Reset</button></div></div></div>
+ body { display: flex; align-items: center; gap: 16px; padding: var(--pad); }
+ .wrap { position: relative; height: 100%; aspect-ratio: 1; flex: none; } html[data-family=small] .wrap { margin: auto; }
+ svg { width: 100%; height: 100%; transform: rotate(-90deg); } circle { fill: none; stroke-width: 6; } .bg { stroke: var(--fill2); } .fg { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset .4s; }
+ .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+ #t { font: 500 clamp(20px, 16vmin, 52px)/1 var(--rounded); font-variant-numeric: tabular-nums; } #m { font-size: 10.5px; color: var(--accent); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+ #go { margin-top: 6px; border: 0; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; } #go svg { width: 13px; height: 13px; transform: none; fill: #fff; }
+ .side { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; } html[data-family=small] .side { display: none; }
+ .pre { display: flex; gap: 6px; flex-wrap: wrap; } .pre button { border: 0; border-radius: 99px; padding: 5px 10px; background: var(--fill2); font: 600 12px var(--rounded); } .pre button.on { background: var(--accent); color: #fff; }
+ .done { font-size: 12px; color: var(--dim); } .done b { color: var(--fg); font-family: var(--rounded); }
+ .dots { display: flex; gap: 5px; flex-wrap: wrap; } .dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); } .dots i.e { background: var(--fill2); }
+ #rs { align-self: flex-start; border: 0; background: transparent; color: var(--dim); font-size: 11.5px; padding: 0; } #rs:hover { color: var(--accent); }
+ html[data-family=large] body, html[data-family=xl] body { flex-direction: column; gap: 10px; } html[data-family=large] .wrap { height: 54%; } html[data-family=large] #t { font-size: 40px; } html[data-family=large] .side { align-items: center; text-align: center; gap: 8px; } html[data-family=large] #rs { align-self: center; }
+</style></head><body>
+<div class="wrap"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" id="ring" cx="50" cy="50" r="45"/></svg>
+<div class="mid"><div id="m">Focus</div><div id="t">25:00</div><button id="go" aria-label="Start"></button></div></div>
+<div class="side"><div class="w-title">Focus timer</div><div class="pre" id="pre"></div><div class="done" id="dn"></div><div class="dots" id="dots"></div><button id="rs">Reset</button></div>
 <script>
 const C = 2 * Math.PI * 45; ring.style.strokeDasharray = C;
-let s = { mode: 'focus', left: null, endsAt: null }, t = 0;
-const total = () => (s.mode === 'focus' ? mural.settings.focus || 25 : mural.settings.rest || 5) * 60000;
+const PLAY = '<svg viewBox="0 0 12 12"><path d="M3 1.5v9l7.5-4.5z"/></svg>', PAUSE = '<svg viewBox="0 0 12 12"><rect x="2.5" y="1.5" width="2.6" height="9" rx="1"/><rect x="6.9" y="1.5" width="2.6" height="9" rx="1"/></svg>';
+let s = { mode: 'focus', left: null, endsAt: null, mins: null, day: '', sessions: 0 }, t = 0;
+const today = () => new Date().toDateString();
+const focusMins = () => s.mins || mural.settings.focus || 25;
+const total = () => (s.mode === 'focus' ? focusMins() : mural.settings.rest || 5) * 60000;
 const left = () => (s.endsAt ? Math.max(0, s.endsAt - Date.now()) : s.left ?? total());
-function draw() { document.documentElement.style.setProperty('--accent', mural.settings.accent || '#ff8fb3'); const l = left();
-  t_.textContent = String(Math.floor(l / 60000)).padStart(2, '0') + ':' + String(Math.floor(l / 1000) % 60).padStart(2, '0');
-  m.textContent = s.mode === 'focus' ? 'Focus' : 'Break'; ring.style.strokeDashoffset = C * (1 - l / total()); go.textContent = s.endsAt ? 'Pause' : 'Start'; }
 const t_ = document.getElementById('t');
+function draw() { document.documentElement.style.setProperty('--accent', mural.settings.accent || '#ff375f'); if (s.day !== today()) { s.day = today(); s.sessions = 0; } const l = left();
+  t_.textContent = String(Math.floor(l / 60000)).padStart(2, '0') + ':' + String(Math.floor(l / 1000) % 60).padStart(2, '0');
+  m.textContent = s.mode === 'focus' ? 'Focus' : 'Break'; ring.style.strokeDashoffset = C * (1 - l / total()); go.innerHTML = s.endsAt ? PAUSE : PLAY;
+  pre.innerHTML = [15, 25, 50].map((n) => '<button data-n="' + n + '" class="' + (focusMins() === n ? 'on' : '') + '">' + n + 'm</button>').join('');
+  pre.querySelectorAll('button').forEach((b) => (b.onclick = () => { s = { ...s, mode: 'focus', mins: +b.dataset.n, left: null, endsAt: null }; save(); loop(); }));
+  dn.innerHTML = '<b>' + s.sessions + '</b> focus session' + (s.sessions === 1 ? '' : 's') + ' today';
+  const goal = Math.max(4, s.sessions); dots.innerHTML = Array.from({ length: Math.min(goal, 12) }, (_, i) => '<i class="' + (i < s.sessions ? '' : 'e') + '"></i>').join(''); }
 function chime() { if (!mural.settings.chime) return; try { const a = new AudioContext(); [0, .18, .36].forEach((d, i) => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = [660, 880, 990][i]; g.gain.setValueAtTime(0, a.currentTime + d); g.gain.linearRampToValueAtTime(.15, a.currentTime + d + .02); g.gain.exponentialRampToValueAtTime(.001, a.currentTime + d + .6); o.connect(g).connect(a.destination); o.start(a.currentTime + d); o.stop(a.currentTime + d + .7); }); } catch (_) {} }
-function loop() { clearTimeout(t); draw(); if (!s.endsAt) return; if (left() <= 0) { chime(); s = { mode: s.mode === 'focus' ? 'rest' : 'focus', left: null, endsAt: null }; save(); draw(); return; } if (!mural.paused) t = setTimeout(loop, 1000 - (Date.now() % 1000) + 10); }
+function loop() { clearTimeout(t); draw(); if (!s.endsAt) return; if (left() <= 0) { chime(); if (s.mode === 'focus') s.sessions++; s = { ...s, mode: s.mode === 'focus' ? 'rest' : 'focus', left: null, endsAt: null }; save(); draw(); return; } if (!mural.paused) t = setTimeout(loop, 1000 - (Date.now() % 1000) + 10); }
 const save = () => mural.storage.set('state', s);
 go.onclick = () => { if (s.endsAt) { s.left = left(); s.endsAt = null; } else { s.endsAt = Date.now() + left(); s.left = null; } save(); loop(); };
-rs.onclick = () => { s = { mode: 'focus', left: null, endsAt: null }; save(); loop(); };
-mural.ready().then(async () => { s = (await mural.storage.get('state')) || s; loop(); }); mural.on('settings', loop); mural.on('resume', loop); mural.on('pause', () => clearTimeout(t));
+rs.onclick = () => { s = { ...s, mode: 'focus', left: null, endsAt: null }; save(); loop(); };
+mural.ready().then(async () => { s = { ...s, ...((await mural.storage.get('state')) || {}) }; loop(); }); mural.on('settings', loop); mural.on('resize', draw); mural.on('resume', loop); mural.on('pause', () => clearTimeout(t));
 </script></body></html>

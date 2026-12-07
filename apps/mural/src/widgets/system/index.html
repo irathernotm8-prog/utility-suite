@@ -1,19 +1,41 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="mural://app/widget-base.css"><script src="mural://app/widget-sdk.js"></script>
 <style>
- body { display: flex; align-items: center; justify-content: space-around; padding: 0 10px; }
- .r { text-align: center; } svg { width: 72px; height: 72px; transform: rotate(-90deg); } .r b { display: block; font: 600 15px var(--display); margin-top: -50px; height: 34px; font-variant-numeric: tabular-nums; }
- .r span { display: block; margin-top: 10px; font-size: 11px; color: var(--dim); letter-spacing: .06em; text-transform: uppercase; }
+ #v { height: 100%; padding: var(--pad); display: flex; flex-direction: column; gap: 10px; }
+ .rings { display: flex; justify-content: space-around; align-items: center; flex: 1; gap: 8px; }
+ .r { position: relative; text-align: center; flex: 1; max-width: 108px; } .r svg { width: 100%; aspect-ratio: 1; transform: rotate(-90deg); display: block; }
+ .r b { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-62%); font: 600 clamp(13px, 7vmin, 20px)/1 var(--rounded); font-variant-numeric: tabular-nums; }
+ .r span { display: block; margin-top: 6px; font-size: 10.5px; color: var(--dim); font-weight: 600; letter-spacing: .02em; text-transform: uppercase; }
  circle { fill: none; stroke-width: 7; } .bg { stroke: var(--fill2); } .fg { stroke-linecap: round; transition: stroke-dashoffset .6s; }
+ html[data-family=small] .rings { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 0; } html[data-family=small] .r:not(:first-child) { display: none; }
+ html[data-family=small] .r:first-child { max-width: none; width: 72%; margin: 0 auto; }
+ .bars { display: none; flex-direction: column; gap: 6px; } html[data-family=small] .bars { display: flex; }
+ .bar { display: grid; grid-template-columns: 30px 1fr 34px; align-items: center; gap: 6px; font-size: 10.5px; color: var(--dim); font-weight: 600; } .bar em { font-style: normal; text-align: right; color: var(--fg); font-family: var(--rounded); }
+ .bar .t { height: 5px; border-radius: 5px; background: var(--fill2); overflow: hidden; } .bar .t i { display: block; height: 100%; border-radius: 5px; }
+ .hist { display: none; } html[data-family=large] .hist, html[data-family=xl] .hist { display: block; }
+ .hist svg { width: 100%; height: 86px; display: block; } .hist .lbl { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--faint); margin-top: 4px; }
+ .meta { display: none; justify-content: space-between; font-size: 11px; color: var(--dim); } html[data-family=large] .meta, html[data-family=xl] .meta { display: flex; } .meta b { color: var(--fg); font-weight: 600; font-family: var(--rounded); }
 </style></head><body><div id="v"></div>
 <script>
-let t = 0; const C = 2 * Math.PI * 30;
-const ring = (pct, label, sub, col) => '<div class="r"><svg viewBox="0 0 72 72"><circle class="bg" cx="36" cy="36" r="30"/><circle class="fg" cx="36" cy="36" r="30" stroke="' + col + '" stroke-dasharray="' + C + '" stroke-dashoffset="' + (C * (1 - Math.max(0, Math.min(1, pct / 100)))) + '"/></svg><b>' + label + '</b><span>' + sub + '</span></div>';
-const col = (p) => (p > 85 ? 'var(--bad)' : p > 60 ? 'var(--warn)' : 'var(--accent2)');
-async function tick() { clearTimeout(t); if (mural.paused) return;
-  try { const s = await mural.system(); const mem = (1 - s.memFree / s.memTotal) * 100; let h = ring(s.cpu ?? 0, s.cpu == null ? '…' : Math.round(s.cpu) + '%', 'CPU', col(s.cpu || 0));
-    h += ring(mem, Math.round(mem) + '%', (s.memTotal / 1073741824).toFixed(0) + ' GB RAM', col(mem));
-    if (s.battery) h += ring(s.battery.level * 100, Math.round(s.battery.level * 100) + '%', s.battery.charging ? 'Charging' : 'Battery', s.battery.level < 0.2 ? 'var(--bad)' : 'var(--ok)');
-    document.body.innerHTML = h; } catch (e) { document.body.innerHTML = '<div style="color:var(--dim)">' + e.message + '</div>'; }
+let t = 0; const C = 2 * Math.PI * 30, hist = [];
+const col = (p) => (p > 85 ? 'var(--bad)' : p > 60 ? 'var(--warn)' : 'var(--accent)');
+const ring = (pct, label, sub, c) => '<div class="r"><svg viewBox="0 0 72 72"><circle class="bg" cx="36" cy="36" r="30"/><circle class="fg" cx="36" cy="36" r="30" stroke="' + c + '" stroke-dasharray="' + C + '" stroke-dashoffset="' + (C * (1 - Math.max(0, Math.min(1, pct / 100)))) + '"/></svg><b>' + label + '</b><span>' + sub + '</span></div>';
+const bar = (n, pct, c) => '<div class="bar">' + n + '<div class="t"><i style="width:' + Math.max(2, Math.min(100, pct)) + '%;background:' + c + '"></i></div><em>' + Math.round(pct) + '%</em></div>';
+const up = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + m + 'm' : m + 'm'; };
+function spark() { if (hist.length < 2) return '<svg></svg>'; const n = 60, pts = hist.slice(-n), W = 300, H = 86, step = W / (n - 1), x0 = W - (pts.length - 1) * step;
+  const p = pts.map((v, i) => [x0 + i * step, H - 4 - (v / 100) * (H - 8)]); const line = p.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ');
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".45"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>'
+    + [25, 50, 75].map((y) => '<line x1="0" x2="' + W + '" y1="' + (H - 4 - y / 100 * (H - 8)) + '" y2="' + (H - 4 - y / 100 * (H - 8)) + '" stroke="var(--line)" stroke-dasharray="3 4"/>').join('')
+    + '<path d="' + line + ' L' + W + ' ' + H + ' L' + p[0][0].toFixed(1) + ' ' + H + ' Z" fill="url(#g)"/><path d="' + line + '" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/></svg>'; }
+async function tick() { clearTimeout(t); if (mural.paused) return; document.documentElement.style.setProperty('--accent', mural.settings.accent || '#5ac8fa');
+  try { const s = await mural.system(); const cpu = s.cpu ?? 0, mem = (1 - s.memFree / s.memTotal) * 100, every = mural.settings.every || 2;
+    if (s.cpu != null) { hist.push(cpu); if (hist.length > 120) hist.shift(); }
+    let rings = ring(cpu, s.cpu == null ? '…' : Math.round(cpu) + '%', 'CPU', col(cpu)) + ring(mem, Math.round(mem) + '%', (s.memTotal / 1073741824).toFixed(0) + ' GB', col(mem));
+    if (s.battery) rings += ring(s.battery.level * 100, Math.round(s.battery.level * 100) + '%', s.battery.charging ? 'Charging' : 'Battery', s.battery.level < 0.2 ? 'var(--bad)' : 'var(--ok)');
+    const bars = bar('MEM', mem, col(mem)) + (s.battery ? bar('BAT', s.battery.level * 100, s.battery.level < 0.2 ? 'var(--bad)' : 'var(--ok)') : '');
+    v.innerHTML = '<div class="rings">' + rings + '<div class="bars">' + bars + '</div></div>'
+      + '<div class="hist"><div class="w-title">CPU · last ' + (hist.length * every >= 90 ? Math.round(Math.min(hist.length, 60) * every / 60) + ' min' : Math.min(hist.length, 60) * every + ' s') + '</div>' + spark() + '</div>'
+      + '<div class="meta"><span>Up <b>' + up(s.uptime) + '</b></span><span>Load <b>' + (s.load ? s.load[0].toFixed(2) : '–') + '</b></span><span><b>' + s.cores + '</b> cores</span></div>';
+  } catch (e) { v.innerHTML = '<div class="w-dim" style="margin:auto">' + e.message + '</div>'; }
   t = setTimeout(tick, (mural.settings.every || 2) * 1000); }
-mural.ready().then(tick); mural.on('resume', tick); mural.on('settings', tick); mural.on('pause', () => clearTimeout(t));
+mural.ready().then(tick); mural.on('resume', tick); mural.on('settings', tick); mural.on('resize', tick); mural.on('pause', () => clearTimeout(t));
 </script></body></html>

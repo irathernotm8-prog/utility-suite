@@ -43,29 +43,73 @@ function normalizeWidget(raw) {
 // ---------------------------------------------------------------------------------------------------- the grid
 // Widgets snap to a grid of square cells laid over the usable part of the display (the work area: not under the menu
 // bar, Dock or taskbar), so everything lines up with even gaps. Sizes are whole numbers of cells.
-const GRID_SIZES = { small: { cell: 64, gap: 12 }, medium: { cell: 80, gap: 14 }, large: { cell: 100, gap: 16 } };
+//
+// "macos" copies the grid macOS lays its own desktop widgets on, so Mural's sit among them as if they were native:
+// each native widget is a 180 pt window with 8 pt of margin all round, so the visible widget is 164 × 164 (small),
+// 344 × 164 (medium), 344 × 344 (large) or 704 × 344 (extra large), 16 pt apart, with ~28 pt corners, and the first one
+// sits 16 pt in from the top-left of the work area. Only those four sizes exist. When macOS widgets are already on the
+// desktop, the grid lines up with them (anchor) and their cells count as taken.
+const GRID_SIZES = { macos: { cell: 164, gap: 16, radius: 28, native: true }, small: { cell: 64, gap: 12, radius: 16 }, medium: { cell: 80, gap: 14, radius: 18 }, large: { cell: 100, gap: 16, radius: 20 } };
 const GRID_MARGIN = 20;
-/** area: the work area in the layer's own coordinates ({x, y, width, height}). size: small|medium|large|off */
-function gridFor(area, size) {
+const NATIVE_FAMILIES = [[1, 1], [2, 1], [2, 2], [4, 2]]; // small, medium, large, extra large (cols × rows)
+const NATIVE_INSET = 8; // a native widget's window is 8 pt bigger than the widget on every side
+const mod = (a, n) => ((a % n) + n) % n;
+/** area: the work area in the layer's own coordinates ({x, y, width, height}). size: macos|small|medium|large|off.
+ *  anchor: the top-left of any native macOS widget (visible rect, layer coordinates) to line the grid up with. */
+function gridFor(area, size, anchor = null) {
   const g = GRID_SIZES[size]; if (!g) return { on: false };
   const step = g.cell + g.gap;
+  if (g.native) {
+    let x0 = area.x + g.gap, y0 = area.y + g.gap;
+    if (anchor) { // same phase as the widgets macOS placed, but never closer than 8 pt to the edge
+      x0 = area.x + mod(anchor.x - area.x, step); if (x0 < area.x + NATIVE_INSET) x0 += step;
+      y0 = area.y + mod(anchor.y - area.y, step); if (y0 < area.y + NATIVE_INSET) y0 += step;
+    }
+    const cols = Math.max(1, Math.floor((area.x + area.width - NATIVE_INSET - x0 + g.gap / 2) / step));
+    const rows = Math.max(1, Math.floor((area.y + area.height - NATIVE_INSET - y0 + g.gap / 2) / step));
+    return { on: true, size, cell: g.cell, gap: g.gap, step, cols, rows, x0: Math.round(x0), y0: Math.round(y0), radius: g.radius, native: true, families: NATIVE_FAMILIES };
+  }
   const cols = Math.max(1, Math.floor((area.width - 2 * GRID_MARGIN + g.gap) / step));
   const rows = Math.max(1, Math.floor((area.height - 2 * GRID_MARGIN + g.gap) / step));
   const w = cols * step - g.gap, h = rows * step - g.gap;
-  return { on: true, size, cell: g.cell, gap: g.gap, step, cols, rows, x0: Math.round(area.x + (area.width - w) / 2), y0: Math.round(area.y + (area.height - h) / 2) };
+  return { on: true, size, cell: g.cell, gap: g.gap, step, cols, rows, x0: Math.round(area.x + (area.width - w) / 2), y0: Math.round(area.y + (area.height - h) / 2), radius: g.radius };
 }
 const spanOf = (px, G) => Math.max(1, Math.round((px + G.gap) / G.step));
 const pxOf = (span, G) => span * G.step - G.gap;
+/** On a grid with fixed sizes (macOS), the allowed size closest to cols × rows that fits and isn't below the minimum. */
+function fitFamily(cols, rows, G, minCols = 1, minRows = 1) {
+  if (!G.families) return { cols: Math.min(G.cols, cols), rows: Math.min(G.rows, rows) };
+  const ok = G.families.filter(([c, r]) => c <= G.cols && r <= G.rows);
+  const pool = ok.filter(([c, r]) => c >= minCols && r >= minRows);
+  const list = pool.length ? pool : ok.length ? ok : [[1, 1]];
+  let best = list[0], bd = Infinity;
+  for (const [c, r] of list) { const d = Math.abs(c - cols) + Math.abs(r - rows) + (c * r < cols * rows ? 0.1 : 0); if (d < bd) { bd = d; best = [c, r]; } }
+  return { cols: best[0], rows: best[1] };
+}
 /** Pixel rect -> cells {col,row,cols,rows}, inside the grid. minW/minH (px) set the smallest span. */
 function snapToGrid(r, G, minW = 0, minH = 0) {
-  const cols = Math.min(G.cols, Math.max(spanOf(r.w, G), Math.ceil((minW + G.gap) / G.step), 1));
-  const rows = Math.min(G.rows, Math.max(spanOf(r.h, G), Math.ceil((minH + G.gap) / G.step), 1));
+  const minC = Math.ceil((minW + G.gap) / G.step), minR = Math.ceil((minH + G.gap) / G.step);
+  let cols = Math.min(G.cols, Math.max(spanOf(r.w, G), minC, 1));
+  let rows = Math.min(G.rows, Math.max(spanOf(r.h, G), minR, 1));
+  ({ cols, rows } = fitFamily(cols, rows, G, Math.min(minC, 2), Math.min(minR, 2)));
   const col = Math.max(0, Math.min(G.cols - cols, Math.round((r.x - G.x0) / G.step)));
   const row = Math.max(0, Math.min(G.rows - rows, Math.round((r.y - G.y0) / G.step)));
   return { col, row, cols, rows };
 }
 const cellsToPx = (c, G) => ({ x: G.x0 + c.col * G.step, y: G.y0 + c.row * G.step, w: pxOf(c.cols, G), h: pxOf(c.rows, G) });
 const cellsOverlap = (a, b) => a.col < b.col + b.cols && b.col < a.col + a.cols && a.row < b.row + b.rows && b.row < a.row + a.rows;
+/** The cells a rectangle (a native macOS widget) sits on. Anything it touches by more than half a gap counts. */
+function cellsUnder(r, G) {
+  const c0 = Math.floor((r.x - G.x0 + G.gap / 2) / G.step), r0 = Math.floor((r.y - G.y0 + G.gap / 2) / G.step);
+  const c1 = Math.ceil((r.x + r.w - G.x0 - G.gap / 2) / G.step) - 1, r1 = Math.ceil((r.y + r.h - G.y0 - G.gap / 2) / G.step) - 1;
+  const col = Math.max(0, c0), row = Math.max(0, r0), cols = Math.min(G.cols - 1, c1) - col + 1, rows = Math.min(G.rows - 1, r1) - row + 1;
+  return cols > 0 && rows > 0 ? { col, row, cols, rows } : null;
+}
+/** Smaller sizes to try when `want` doesn't fit anywhere, biggest first. */
+function smallerThan(want, G) {
+  if (G.families) return G.families.filter(([c, r]) => c * r < want.cols * want.rows && c <= want.cols && r <= want.rows).sort((a, b) => b[0] * b[1] - a[0] * a[1]).map(([c, r]) => ({ ...want, cols: c, rows: r }));
+  return want.cols > 1 || want.rows > 1 ? [{ ...want, cols: Math.max(1, want.cols - 1), rows: Math.max(1, want.rows - 1) }] : [];
+}
 /** The free spot nearest to `want` (cells) that doesn't overlap `taken`; null if the grid is full. */
 function nearestFree(want, taken, G) {
   const fits = (c) => c.col >= 0 && c.row >= 0 && c.col + c.cols <= G.cols && c.row + c.rows <= G.rows && !taken.some((t) => cellsOverlap(c, t));
@@ -76,7 +120,7 @@ function nearestFree(want, taken, G) {
     const d = (col - want.col) ** 2 + (row - want.row) ** 2; if (d < bd) { bd = d; best = c; }
   }
   if (best) return best;
-  if (want.cols > 1 || want.rows > 1) return nearestFree({ ...want, cols: Math.max(1, want.cols - 1), rows: Math.max(1, want.rows - 1) }, taken, G); // shrink to fit
+  for (const smaller of smallerThan(want, G)) { const f = nearestFree(smaller, taken, G); if (f) return f; } // shrink to fit
   return null;
 }
 
@@ -180,16 +224,19 @@ class Widgets {
   /**
    * Where each widget on a display goes. With the grid on, every widget gets whole cells (kept in inst.g so they stay
    * put when the grid changes size), older widgets keep their place and newer ones take the nearest free spot.
-   * area: the work area in display coordinates; size: small|medium|large|off. Saves any change.
+   * area: the work area in display coordinates; size: macos|small|medium|large|off; native: the visible rectangles of
+   * macOS's own widgets on this display (layer coordinates). Saves any change.
    */
-  arrange(display, bounds, area, size, moved = null) {
-    const G = gridFor(area, size); const list = this.instances(display).slice().sort((a, b) => (a.id === moved ? 1 : 0) - (b.id === moved ? 1 : 0) || (a.placed || 0) - (b.placed || 0));
-    let changed = false; const taken = [];
+  arrange(display, bounds, area, size, moved = null, native = []) {
+    const G = gridFor(area, size, size === 'macos' && native.length ? native[0] : null); const list = this.instances(display).slice().sort((a, b) => (a.id === moved ? 1 : 0) - (b.id === moved ? 1 : 0) || (a.placed || 0) - (b.placed || 0));
+    let changed = false;
+    // the cells macOS's own widgets sit on are taken before any of ours are placed
+    const taken = G.on ? native.map((r) => cellsUnder(r, G)).filter(Boolean) : []; G.nativeCells = taken.slice();
     for (const i of list) {
       const t = this.read(i.type); const min = t ? t.manifest.size : { minW: 0, minH: 0 };
       if (!G.on) { const c = this.clamp(i, bounds); if (c.x !== i.x || c.y !== i.y || c.w !== i.w || c.h !== i.h) { Object.assign(i, { x: c.x, y: c.y, w: c.w, h: c.h }); changed = true; } continue; }
       let want = i.g && i.g.size === size && i.id !== moved ? { col: i.g.col, row: i.g.row, cols: i.g.cols, rows: i.g.rows } : snapToGrid(i, G, min.minW, min.minH);
-      want.cols = Math.min(want.cols, G.cols); want.rows = Math.min(want.rows, G.rows);
+      ({ cols: want.cols, rows: want.rows } = fitFamily(Math.min(want.cols, G.cols), Math.min(want.rows, G.rows), G));
       const spot = nearestFree(want, taken, G) || want;
       taken.push(spot);
       const px = cellsToPx(spot, G);
@@ -226,4 +273,4 @@ class Widgets {
   }
 }
 
-module.exports = { Widgets, normalizeWidget, permissionText, PERMISSIONS, defaultsOf, gridFor, snapToGrid, cellsToPx, nearestFree, GRID_SIZES };
+module.exports = { Widgets, normalizeWidget, permissionText, PERMISSIONS, defaultsOf, gridFor, snapToGrid, cellsToPx, nearestFree, cellsUnder, fitFamily, GRID_SIZES, NATIVE_INSET };

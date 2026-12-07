@@ -5,7 +5,9 @@
 //   • clicks on the bare desktop (NSEvent.pressedMouseButtons, and no app window under the pointer), only when the
 //     current wallpaper reacts to clicks;
 //   • whether each screen's desktop is hidden by a full-screen or zoomed window (CGWindowList, every ~1.5 s), and
-//     whether macOS has moved its own wallpaper picture in front of ours (then we bring ours forward again).
+//     whether macOS has moved its own wallpaper picture in front of ours (then we bring ours forward again);
+//   • where macOS's own desktop widgets are: each is a window owned by Notification Center below the normal window
+//     level, sized in 180 pt steps (window bounds need no permission). Mural lines its widget grid up with them.
 'use strict';
 const { spawn, execFile } = require('child_process');
 const { EventEmitter } = require('events');
@@ -39,8 +41,10 @@ function run(argv) {
       for (var k = 0; k < ss.length; k++) { var c = false; for (var j = 0; j < all.length; j++) if (blocking(all[j]) && covers(all[j].kCGWindowBounds, ss[k])) { c = true; break; } cov.push(c); }
       for (var q = 0; q < all.length; q++) { var aw = all[q]; if (aw.kCGWindowLayer >= 0) continue; if (aw.kCGWindowOwnerPID === pid && ours < 0) ours = q; if ((aw.kCGWindowOwnerName === 'Dock' || aw.kCGWindowOwnerName === 'Wallpaper' || aw.kCGWindowOwnerName === 'WallpaperAgent') && paper < 0) paper = q; }
       var behind = ours >= 0 && paper >= 0 && ours > paper;
-      var key = JSON.stringify(cov) + behind;
-      if (key !== last) { last = key; emit({ ev: 'cover', screens: ss.map(function (s, i) { return { x: s.x, y: s.y, width: s.width, height: s.height, covered: cov[i] }; }), behind: behind }); }
+      var nat = [];
+      for (var n = 0; n < all.length; n++) { var nw = all[n], nb = nw.kCGWindowBounds; if (nw.kCGWindowOwnerName !== 'Notification Center' || !(nw.kCGWindowLayer < 0) || !nb) continue; if (nb.Width < 120 || nb.Height < 120 || nb.Width > 1000 || nb.Height > 600) continue; nat.push([nb.X, nb.Y, nb.Width, nb.Height]); }
+      var key = JSON.stringify(cov) + behind + JSON.stringify(nat);
+      if (key !== last) { last = key; emit({ ev: 'cover', screens: ss.map(function (s, i) { return { x: s.x, y: s.y, width: s.width, height: s.height, covered: cov[i] }; }), behind: behind, native: nat }); }
     }
     tick += clicks ? 1 : 38;
     delay(clicks ? 0.04 : 1.5);
@@ -49,7 +53,7 @@ function run(argv) {
 `;
 
 class MacDesktop extends EventEmitter {
-  constructor({ log }) { super(); this.log = log || (() => {}); this.child = null; this.opts = { clicks: false, cover: true }; this.restarts = 0; this.stopped = false; }
+  constructor({ log }) { super(); this.log = log || (() => {}); this.child = null; this.opts = { clicks: false, cover: true }; this.restarts = 0; this.stopped = false; this.native = []; }
   get name() { return 'mac'; }
   windowOptions() { return { type: 'desktop' }; }
   start(opts = {}) {
@@ -71,7 +75,10 @@ class MacDesktop extends EventEmitter {
     let m; try { m = JSON.parse(ln); } catch (_) { return; }
     if (m.ev === 'ready') this.restarts = 0;
     if (m.ev === 'click') this.emit('click', { x: m.x, y: m.y, button: m.b });
-    if (m.ev === 'cover') { this.emit('cover', (m.screens || []).map((s) => ({ bounds: { x: s.x, y: s.y, width: s.width, height: s.height }, covered: !!s.covered }))); if (m.behind) this.emit('behind'); }
+    if (m.ev === 'cover') {
+      this.emit('cover', (m.screens || []).map((s) => ({ bounds: { x: s.x, y: s.y, width: s.width, height: s.height }, covered: !!s.covered }))); if (m.behind) this.emit('behind');
+      const nat = JSON.stringify(m.native || []); if (nat !== this.lastNative) { this.lastNative = nat; this.native = (m.native || []).map(([x, y, w, h]) => ({ x, y, w, h })); this.emit('native', this.native); }
+    }
   }
   /** The helper takes its settings on the command line, so a change restarts it (rare: only when clicks turn on/off). */
   configure(opts) {

@@ -24,7 +24,8 @@ const DEFAULTS = {
   rotate: { on: false, minutes: 60, ids: [] },
   favorites: [],
   widgetsEnabled: true,       // widgets on the desktop (independent of the wallpaper)
-  widgetGrid: 'medium',       // small / medium / large grid cells, or 'off' for free placement
+  widgetGrid: process.platform === 'darwin' ? 'macos' : 'medium', // macos (match macOS's own widgets, Mac only) / small / medium / large, or 'off'
+  gridMacos: false,           // the Mac grid has been switched to "Match macOS" once (0.4.0)
   firstRun: true
 };
 
