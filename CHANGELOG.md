@@ -2,6 +2,8 @@
 
 What changed in each app, newest first. Lines with a note after the dash show up as "What's new" in Utility Hub.
 
+- 2026-12-07 22:43 — **Decomp 0.1.2** — New look: Concourse's dark hall with a red lamp, split-flap titles, a slim rail and a live cores ticker along the bottom
+- 2026-12-07 22:43 — **Slipway 0.1.3** — New icon: a gold ring with an arrow pointing up, and the same mark at the top of the window
 - 2026-12-07 22:23 — **Slipway 0.1.2** — New look: Concourse's amber departures board, with split-flap status, pre-flight checks, a gate for each app, a live ticker and a Log of every publish
 - 2026-12-07 22:08 — **Slipway 0.1.1** — New icon: a sleeker gold arrow lifting off the slipway
 - 2026-12-07 22:08 — **Atoll 0.2.3** — New icon: the island, expanded with a timer and music, inside a glowing reef ring

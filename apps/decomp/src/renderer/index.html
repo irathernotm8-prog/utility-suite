@@ -6,6 +6,7 @@
   <title>Decomp</title>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="hall.css">
 </head>
 <body>
   <div id="app">
@@ -19,17 +20,18 @@
         <button data-view="settings"><span class="nav-ic" data-icon="gear"></span>Settings</button>
       </nav>
       <div class="side-fill"></div>
-      <div id="powerCard" class="power-card"></div>
     </aside>
     <main id="main">
       <header id="head"><div id="headLeft"></div><div id="headRight"></div></header>
       <section id="view"></section>
     </main>
+    <footer id="ticker"><div class="label" id="tkLabel">CORES</div><div class="tk-cores" id="tkCores"></div><div class="tk-txt" id="tkTxt"></div><div class="tk-mem" title="Memory in use"><i id="tkMem"></i></div><div class="tk-tape" id="tkTape"></div><div class="seg" id="tkMode"></div></footer>
   </div>
   <div id="dropVeil"><div class="veil-box"><span data-icon="layers" data-size="40"></span><b>Drop to take it apart</b><span>Apps, installers, disc images, archives, game packs, firmware — or a whole folder</span></div></div>
   <div id="sheetHost"></div>
   <div id="toasts"></div>
   <script src="icons.js"></script>
+  <script src="flap.js"></script>
   <script src="viewer.js"></script>
   <script src="app.js"></script>
   <script src="views.js"></script>

@@ -9,9 +9,8 @@ body { display: grid; grid-template-columns: 78px 1fr; grid-template-rows: 1fr 3
 #rail { grid-row: 1 / 3; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 46px 8px 12px; background: linear-gradient(180deg, #08090c, #060709); border-right: 1px solid var(--rule); -webkit-app-region: drag; }
 #rail > * { -webkit-app-region: no-drag; }
 #rail .brand { display: grid; place-items: center; height: 34px; margin-bottom: 10px; }
-#rail .mark { width: 30px; height: 30px; border-radius: 9px; background: radial-gradient(circle at 50% 30%, rgba(var(--lamp-rgb), .35), transparent 70%), #111318; box-shadow: inset 0 0 0 1px rgba(var(--lamp-rgb), .35), 0 0 16px rgba(var(--lamp-rgb), .2); position: relative; overflow: hidden; }
-#rail .mark::before { content: ""; position: absolute; left: 5px; right: 4px; bottom: 9px; height: 2px; border-radius: 2px; background: var(--lamp); opacity: .55; transform: rotate(-22deg); transform-origin: left; }
-#rail .mark::after { content: ""; position: absolute; left: 9px; top: 9px; width: 10px; height: 10px; border-top: 3px solid var(--lamp); border-right: 3px solid var(--lamp); border-radius: 2px; filter: drop-shadow(0 0 4px rgba(var(--lamp-rgb), .8)); }
+#rail .mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: radial-gradient(circle at 50% 35%, rgba(var(--lamp-rgb), .22), transparent 70%), #111318; box-shadow: inset 0 0 0 1px rgba(var(--lamp-rgb), .3), 0 0 16px rgba(var(--lamp-rgb), .18); }
+#rail .mark svg { width: 24px; height: 24px; stroke: var(--lamp); filter: drop-shadow(0 0 3px rgba(var(--lamp-rgb), .85)) drop-shadow(0 0 8px rgba(var(--lamp-rgb), .35)); }
 #rail .nav { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 9px 0 8px; border-radius: 12px; color: var(--ink3); transition: color .12s, background .12s; }
 #rail .nav span { font: 700 8.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
 #rail .nav:hover { color: var(--ink); background: #0f1115; }

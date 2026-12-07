@@ -42,9 +42,9 @@ const isMac = process.platform === 'darwin';
 function createWindow() {
   win = new BrowserWindow({
     width: 1320, height: 860, minWidth: 980, minHeight: 640, show: false,
-    title: 'Decomp', backgroundColor: nativeTheme.shouldUseDarkColors ? '#0c0b0d' : '#f6f4f4',
+    title: 'Decomp', backgroundColor: '#050608',
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
-    titleBarOverlay: isMac ? undefined : { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#ece6e7' : '#1d1a1b', height: 44 },
+    titleBarOverlay: isMac ? undefined : { color: '#00000000', symbolColor: '#e9e4d8', height: 44 },
     trafficLightPosition: { x: 16, y: 16 },
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, backgroundThrottling: false },
@@ -57,7 +57,7 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 }
 
-function applyTheme() { nativeTheme.themeSource = settings.theme === 'light' ? 'light' : settings.theme === 'dark' ? 'dark' : 'system'; }
+function applyTheme() { nativeTheme.themeSource = 'dark'; } // one look: Concourse's dark hall
 
 // ───────────────────────── jobs
 function jobOptions(o = {}) {

@@ -189,7 +189,6 @@ VIEWS.settings = {
       <div class="srow"><div class="grow"><b>Use programs already on this computer</b><span>Java, .NET, 7-Zip, UPX, pycdc and innoextract when they’re installed</span></div>${sw('useSystem')}</div>
       <div class="srow"><div class="grow"><b>Get 7-Zip automatically</b><span>A 2 MB download that opens most installers and disc images</span></div>${sw('essentials')}</div>
       <div class="section-title">Appearance</div>
-      <div class="srow"><div class="grow"><b>Theme</b></div>${seg('theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</div>
       <div class="hint" style="margin-top:8px">Decomp ${esc(S.info.version)} · ${esc(S.info.platform)} ${esc(S.info.arch)} · Decompiled code is for studying, interoperability and recovering your own work; respect the licences of what you open.</div>
     </div>`;
     const set = async (patch) => { try { S.info.settings = await call('settings:set', patch); if ('theme' in patch) window.applyTheme(); if ('mode' in patch) { S.info.budget = (await call('app:info')).budget; renderPower(); } if ('useSystem' in patch) await loadEngines(); render(); } catch (e) { fail(e); } };

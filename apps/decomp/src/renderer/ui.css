@@ -1,29 +1,17 @@
-/* Decomp — deep graphite with a crimson-to-coral signal. Shared tokens and controls (same system as the rest of the Utility Suite). */
-:root, html[data-theme="dark"] {
-  --bg: #0c0b0d; --bg-side: #0f0d10; --panel: #151216; --panel-2: #1c181d; --panel-3: #241f25; --elev: #19151a;
-  --line: rgba(255, 226, 232, .06); --line-2: rgba(255, 226, 232, .10); --line-3: rgba(255, 226, 232, .18);
-  --fg: #f2ecee; --fg-2: #bdb2b6; --mut: #85797e;
+/* Decomp — shared tokens and controls. The look (a dark station hall lit by a red lamp, from Concourse) is finished in hall.css. */
+/* The hall: Concourse's dark station look with Decomp's red lamp. Dark only; html[data-theme] is kept for older settings. */
+:root, html[data-theme="dark"], html[data-theme="light"] {
+  --bg: #050608; --bg-side: #08090c; --panel: #0c0d11; --panel-2: #12141a; --panel-3: #1a1d24; --elev: #101217;
+  --line: #1d2029; --line-2: #262a35; --line-3: #363b49;
+  --fg: #e9e4d8; --fg-2: #a8a293; --mut: #6c685f;
   --acc: #ff4d6d; --acc-2: #ff8a6b; --acc-3: #ffb199;
-  --acc-grad: linear-gradient(135deg, #ffb199 0%, #ff6b81 48%, #e8335a 100%); --on-acc: #2a0710;
-  --track: rgba(255, 226, 232, .08);
-  --ok: #4fd18b; --warn: #ffbf47; --bad: #ff5c72; --info: #6aa8ff;
-  --code-bg: #120f13; --code-gutter: #5d5358; --tk-kw: #ff7aa2; --tk-str: #f5c17a; --tk-num: #b49bff; --tk-com: #7c7076; --tk-type: #7ad7ff; --tk-fn: #9be28a; --tk-ann: #ffa86b;
-  --shadow: 0 12px 34px rgba(0,0,0,.45); --shadow-lg: 0 30px 90px rgba(0,0,0,.6);
-  --glass: rgba(21, 18, 22, .8);
+  --acc-grad: linear-gradient(135deg, #ff8a8f 0%, #ff4d6d 55%, #e8335a 100%); --on-acc: #22050b;
+  --track: #15171d;
+  --ok: #6dff9a; --warn: #ffb547; --bad: #ff6a5c; --info: #5ee0ff;
+  --code-bg: #07080a; --code-gutter: #45433e; --tk-kw: #ff7aa2; --tk-str: #f5c17a; --tk-num: #b49bff; --tk-com: #6c685f; --tk-type: #7ad7ff; --tk-fn: #9be28a; --tk-ann: #ffa86b;
+  --shadow: 0 14px 40px rgba(0,0,0,.6); --shadow-lg: 0 30px 90px rgba(0,0,0,.7);
+  --glass: rgba(12, 13, 17, .86);
   color-scheme: dark;
-}
-html[data-theme="light"] {
-  --bg: #f6f4f4; --bg-side: #f0eced; --panel: #ffffff; --panel-2: #f3eff0; --panel-3: #e9e3e5; --elev: #ffffff;
-  --line: rgba(60, 16, 28, .08); --line-2: rgba(60, 16, 28, .13); --line-3: rgba(60, 16, 28, .22);
-  --fg: #1d1a1b; --fg-2: #50474a; --mut: #8a7f83;
-  --acc: #e0244a; --acc-2: #f0603f; --acc-3: #ff9a7a;
-  --acc-grad: linear-gradient(135deg, #ff9a7a 0%, #f03e62 50%, #c81e4a 100%); --on-acc: #fff;
-  --track: rgba(60, 16, 28, .08);
-  --ok: #129a52; --warn: #c27a0e; --bad: #d63a52; --info: #2a7fd6;
-  --code-bg: #fbfafa; --code-gutter: #b3a8ac; --tk-kw: #c2185b; --tk-str: #a8600b; --tk-num: #6a3fd1; --tk-com: #998e92; --tk-type: #0b72a8; --tk-fn: #2f7d1e; --tk-ann: #c4561a;
-  --shadow: 0 10px 30px rgba(60,16,28,.10); --shadow-lg: 0 30px 80px rgba(60,16,28,.22);
-  --glass: rgba(255,255,255,.84);
-  color-scheme: light;
 }
 .a-red { --c: #ff4d6d; --c2: #ff8a6b; } .a-green { --c: #4fd18b; --c2: #1fc6b4; } .a-amber { --c: #ffbf47; --c2: #ff8a5c; } .a-violet { --c: #a78bfa; --c2: #6aa8ff; }
 .a-sky { --c: #6aa8ff; --c2: #38d4e0; } .a-rose { --c: #ff6f91; --c2: #c86bff; } .a-teal { --c: #2fd3c0; --c2: #6aa8ff; } .a-lime { --c: #c4f56a; --c2: #4fd18b; } .a-slate { --c: #a59aa0; --c2: #776d73; }

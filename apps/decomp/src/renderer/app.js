@@ -1,4 +1,4 @@
-// Decomp window: shared state, navigation, the live power card, drag-and-drop and small UI helpers.
+// Decomp window: shared state, navigation, the live cores ticker, drag-and-drop and small UI helpers.
 'use strict';
 const D = window.decomp;
 const call = D.call;
@@ -36,6 +36,12 @@ function render() {
   const view = $('#view');
   view.className = v.flush ? 'flush' : '';
   $('#headLeft').innerHTML = v.head ? v.head() : `<h1>${esc(v.title)}</h1>`;
+  const h1 = $('#head h1'), t = h1 && h1.firstChild;
+  if (t && t.nodeType === 3 && t.textContent.trim() && t.textContent.trim().length <= 22) {
+    const f = document.createElement('span'); h1.replaceChild(f, t);
+    flap(f, t.textContent.trim(), { instant: S.headView === S.view }); h1.insertBefore(document.createTextNode(' '), f.nextSibling);
+  }
+  S.headView = S.view;
   $('#headRight').innerHTML = v.actions ? v.actions() : '';
   v.render(view);
   hydrateIcons(document);
@@ -61,33 +67,36 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#shee
 function famOf(family) { return (S.info.families.find((f) => f.id === family) || { color: 'a-slate' }); }
 function kindIcon(family, size = 'md') { const f = famOf(family); return `<span class="kicon ${size === 'lg' ? 'lg' : ''} ${f.color}">${icon(FAMILY_ICON[family] || 'file', size === 'lg' ? 26 : size === 'sm' ? 15 : 19)}</span>`; }
 
-// ───────── power card (live)
+// ───────── the cores ticker (live): one bar per core, threads, heap, memory, the power mode and what's running
 function renderPower() {
-  const el = $('#powerCard'); if (!el || !S.info) return;
+  if (!S.info) return;
   const b = (S.sample && S.sample.budget) || S.info.budget; const mode = S.info.settings.mode;
   const cores = S.sample ? S.sample.cores : new Array(S.info.cores).fill(0);
-  const cols = Math.min(cores.length, 16), rows = Math.ceil(cores.length / cols);
   const avg = S.sample ? Math.round(S.sample.avg * 100) : 0;
   const mem = S.sample ? S.sample.memUsed / S.sample.memTotal : 0;
   const using = S.sample ? S.sample.threadsInUse : 0;
-  if (!el.dataset.built || +el.dataset.n !== cores.length) {
-    el.innerHTML = `<div class="pc-top"><span class="row" style="gap:6px">${icon('bolt', 14)} Power</span><span class="pc-pct" id="pcPct"></span></div>
-      <div class="cores" id="pcCores" style="grid-template-columns:repeat(${cols},1fr);height:${rows > 1 ? 30 * rows : 46}px">${cores.map(() => '<div class="core"><i style="height:0"></i></div>').join('')}</div>
-      <div class="seg full" id="pcMode">${Object.entries(S.info.modes).map(([k, m]) => `<button data-mode="${k}" title="${esc(m.note)}">${k === 'max' ? 'Full' : k === 'balanced' ? 'Balanced' : 'Quiet'}</button>`).join('')}</div>
-      <div class="pc-line"><span id="pcUse"></span><span id="pcHeap"></span></div>
-      <div class="pc-mem"><i id="pcMem"></i></div>
-      <div class="pc-line"><span class="ellip" id="pcCpu" style="max-width:150px"></span><span id="pcMemTxt"></span></div>`;
-    el.dataset.built = 1; el.dataset.n = cores.length;
-    $$('#pcMode button', el).forEach((btn) => btn.onclick = async () => { try { const bud = await call('power:set', btn.dataset.mode); S.info.settings.mode = btn.dataset.mode; S.info.budget = bud; renderPower(); refresh(['settings']); } catch (e) { fail(e); } });
+  const box = $('#tkCores');
+  if (+box.dataset.n !== cores.length) {
+    box.innerHTML = cores.map(() => '<div class="core"><i style="height:0"></i></div>').join('');
+    box.dataset.n = cores.length;
+    box.title = (S.info.cpu || '').replace(/\(R\)|\(TM\)|CPU|@.*$/g, '').replace(/\s+/g, ' ').trim();
+    $('#tkMode').innerHTML = Object.entries(S.info.modes).map(([k, m]) => `<button data-mode="${k}" title="${esc(m.note)}">${k === 'max' ? 'Full' : k === 'balanced' ? 'Balanced' : 'Quiet'}</button>`).join('');
+    $$('#tkMode button').forEach((btn) => btn.onclick = async () => { try { const bud = await call('power:set', btn.dataset.mode); S.info.settings.mode = btn.dataset.mode; S.info.budget = bud; renderPower(); refresh(['settings']); } catch (e) { fail(e); } });
   }
-  $$('#pcCores .core', el).forEach((c, i) => { const v = cores[i] || 0; c.firstChild.style.height = Math.max(3, v * 100) + '%'; c.classList.toggle('hot', v > 0.85); });
-  $$('#pcMode button', el).forEach((btn) => btn.classList.toggle('on', btn.dataset.mode === mode));
-  $('#pcPct', el).textContent = avg + '%';
-  $('#pcUse', el).innerHTML = using ? `<b>${using}</b> of ${b.threads} threads busy` : `<b>${b.threads}</b> threads ready`;
-  $('#pcHeap', el).textContent = `${Math.round(b.heapMB / 1024)} GB heap`;
-  $('#pcMem', el).style.width = (mem * 100).toFixed(1) + '%';
-  $('#pcCpu', el).textContent = (S.info.cpu || '').replace(/\(R\)|\(TM\)|CPU|@.*$/g, '').replace(/\s+/g, ' ').trim();
-  $('#pcMemTxt', el).textContent = S.sample ? `${(S.sample.memUsed / 1e9).toFixed(1)} / ${Math.round(S.sample.memTotal / 1e9)} GB` : fmtSize(S.info.memory);
+  $$('.core', box).forEach((c, i) => { const v = cores[i] || 0; c.firstChild.style.height = Math.max(8, v * 100) + '%'; c.classList.toggle('hot', v > 0.85); });
+  $$('#tkMode button').forEach((btn) => btn.classList.toggle('on', btn.dataset.mode === mode));
+  $('#tkTxt').innerHTML = `<b>${avg}%</b> · ${using ? `${using} of ${b.threads} threads busy` : `${b.threads} threads ready`} · ${Math.round(b.heapMB / 1024)} GB heap · ${S.sample ? `${(S.sample.memUsed / 1e9).toFixed(1)}/${Math.round(S.sample.memTotal / 1e9)} GB` : fmtSize(S.info.memory)}`;
+  $('#tkMem').style.width = (mem * 100).toFixed(1) + '%';
+  renderTape();
+}
+function renderTape() {
+  const running = S.jobs.filter((j) => j.status === 'running');
+  $('#tkLabel').textContent = running.length ? 'WORKING' : 'CORES';
+  $('#tkLabel').classList.toggle('live', !!running.length);
+  const last = S.jobs.find((j) => j.status !== 'running');
+  $('#tkTape').innerHTML = running.length
+    ? running.map((j) => `<span class="led">Taking apart ${esc(j.name)} · ${Math.round(j.progress * 100)}%</span>`).join('')
+    : last ? `<span class="led dim">Last: ${esc(last.name)} · ${esc(STATUS_PILL[last.status]?.[1] || last.status)} · ${esc(ago(last.endedAt || last.startedAt))}</span>` : '<span class="led dim">Drop an app anywhere to take it apart</span>';
 }
 
 // ───────── jobs and engines state
@@ -98,7 +107,7 @@ function updateCounts() {
   const jc = $('#jobCount'); jc.textContent = running ? running : S.jobs.length || ''; jc.classList.toggle('live', !!running);
   const ready = S.engines.engines.filter((e) => e.ready).length; $('#engCount').textContent = S.engines.engines.length ? `${ready}/${S.engines.engines.filter((e) => e.available).length}` : '';
 }
-function upsertJob(snap) { const i = S.jobs.findIndex((j) => j.id === snap.id); if (i >= 0) S.jobs[i] = snap; else S.jobs.unshift(snap); updateCounts(); }
+function upsertJob(snap) { const i = S.jobs.findIndex((j) => j.id === snap.id); if (i >= 0) S.jobs[i] = snap; else S.jobs.unshift(snap); updateCounts(); renderTape(); }
 D.on('job:update', (snap) => {
   upsertJob(snap);
   updateCounts();
@@ -141,9 +150,9 @@ $$('#nav button').forEach((b) => b.onclick = () => go(b.dataset.view));
   try {
     S.info = await call('app:info');
     document.documentElement.classList.toggle('win', D.platform === 'win32');
-    const applyTheme = () => { const t = S.info.settings.theme; const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; };
+    // one look, Concourse's dark hall; the old theme setting no longer changes anything
+    const applyTheme = () => { document.documentElement.dataset.theme = 'dark'; };
     window.applyTheme = applyTheme; applyTheme();
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
     await Promise.all([loadJobs(), loadEngines()]);
     renderPower(); hydrateIcons();
     go('home');

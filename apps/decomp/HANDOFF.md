@@ -35,6 +35,7 @@ Pull before starting work. Stay inside `apps/decomp`; `tools/`, `suite.json` and
 
 ## Rules specific to Decomp
 
+- **The look is Concourse's, with a red lamp.** `src/renderer/hall.css` restyles everything on top of `ui.css`/`app.css` (dark hall, mono labels, boards, glows); the lamp colour is `--lamp` there and the base tokens in `ui.css`. `flap.js` is a copy of Concourse's split-flap text: short header titles roll in as flaps. Dark only (the old Theme setting is gone; `nativeTheme` is forced dark). The sidebar is a slim rail, and the power card is now the **cores ticker** along the bottom (`#ticker`: a bar per core, threads, heap, memory, the Full/Balanced/Quiet switch and what's running).
 - **The window never runs commands.** Everything goes through `window.decomp.call(...)` → `ipcMain` handlers in `main.js` → `src/core/*`.
 - **Never write outside the job's output folder**, and never into the input (folders are read in place). Archive member names go through `safeJoin()` (zip-slip, Windows reserved names).
 - **Every engine call goes through the scheduler** (`ctx.scheduler.engine(label, fn)`), which hands out threads, heap and priority. Pass the thread count to the engine in its own terms and add `-XX:ActiveProcessorCount` for Java. Don't spawn engines directly.
