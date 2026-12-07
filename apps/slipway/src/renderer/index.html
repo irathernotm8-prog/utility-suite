@@ -1,92 +1,28 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-  <title>Slipway</title>
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'">
+<title>Slipway</title>
+<link rel="stylesheet" href="board.css">
+<link rel="stylesheet" href="app.css">
 </head>
-<body>
-  <header class="titlebar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Slipway</div>
-    <div class="where" id="where"></div>
-    <div class="titlebar-actions">
-      <button class="btn ghost" id="btn-sync" title="Pull the newest source from GitHub">Sync</button>
-      <button class="btn ghost" id="btn-check">Check again</button>
-    </div>
-  </header>
-
-  <!-- first run: find or fetch the Utility Package folder -->
-  <section class="setup" id="setup" hidden>
-    <div class="setup-card">
-      <h1>Set up publishing on this Mac</h1>
-      <p>Slipway publishes from a copy of the Utility Package folder. Use the one already on this Mac, or download it from GitHub.</p>
-      <div class="setup-actions">
-        <button class="btn" id="btn-clone">Download from GitHub</button>
-        <button class="btn ghost" id="btn-choose">Choose folder…</button>
-      </div>
-      <p class="muted small" id="clone-dest"></p>
-      <ul class="setup-tools" id="setup-tools"></ul>
-      <pre class="setup-log" id="setup-log" hidden></pre>
-    </div>
-  </section>
-
-  <main class="main" id="main" hidden>
-    <div class="banner" id="banner" role="status"></div>
-    <div class="cols">
-      <section class="left">
-        <div class="card checks">
-          <div class="card-head"><h2>Before publishing</h2><span class="muted small num" id="checked-at"></span></div>
-          <ul class="check-list" id="check-list"></ul>
-          <div class="commit" id="commit" hidden>
-            <input id="commit-msg" type="text" placeholder="Describe these edits, e.g. Lumen: new chart filters" maxlength="120">
-            <button class="btn small" id="btn-commit">Commit</button>
-          </div>
-        </div>
-        <div class="card apps">
-          <div class="card-head">
-            <h2>Apps</h2>
-            <div class="seg" role="tablist" id="filter">
-              <button role="tab" data-f="ship" aria-selected="true">To publish</button>
-              <button role="tab" data-f="changed">Changed</button>
-              <button role="tab" data-f="all">All</button>
-            </div>
-          </div>
-          <ul class="app-list" id="app-list"></ul>
-        </div>
-      </section>
-
-      <section class="right card">
-        <div class="seg tabs" role="tablist" id="tabs">
-          <button role="tab" data-t="app" aria-selected="true">App</button>
-          <button role="tab" data-t="history">History</button>
-        </div>
-        <div class="pane" id="pane-app"></div>
-        <div class="pane" id="pane-history" hidden></div>
-      </section>
-    </div>
-  </main>
-
-  <footer class="publishbar" id="publishbar" hidden>
-    <div class="pb-summary" id="pb-summary"></div>
-    <div class="pb-actions">
-      <button class="btn ghost" id="btn-log" hidden>Show log</button>
-      <button class="btn ghost" id="btn-dry">Dry run</button>
-      <button class="btn signal" id="btn-publish">Publish</button>
-    </div>
-  </footer>
-
-  <div class="drawer" id="drawer" hidden>
-    <div class="drawer-head">
-      <strong id="drawer-title">Publishing</strong>
-      <span class="muted small" id="drawer-step"></span>
-      <span class="spacer"></span>
-      <button class="btn ghost small" id="btn-cancel">Stop</button>
-      <button class="btn ghost small" id="btn-hide">Hide</button>
-    </div>
-    <pre class="log" id="log"></pre>
-  </div>
-  <div class="toast" id="toast" role="status" hidden></div>
-  <script src="app.js"></script>
+<body class="lamp-amber">
+<div id="titlebar"></div>
+<nav id="rail">
+  <div class="brand"><div class="mark"></div></div>
+  <button data-view="board" class="nav on"><i data-ic="board"></i><span>Board</span><b class="pip" id="pipBoard"></b></button>
+  <button data-view="log" class="nav"><i data-ic="log"></i><span>Log</span></button>
+  <div class="grow"></div>
+  <button class="nav small" id="navSync" title="Pull the newest source from GitHub"><i data-ic="sync"></i><span>Sync</span></button>
+  <button class="nav small" id="navFolder" title="Open the Utility Package folder"><i data-ic="folder"></i><span>Folder</span></button>
+</nav>
+<main id="main"></main>
+<div id="ticker"><div class="label" id="tickLabel">LIVE</div><div class="track"><div class="tape" id="tape"></div></div></div>
+<div id="layer"></div>
+<div id="toasts"></div>
+<script src="icons.js"></script>
+<script src="flap.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

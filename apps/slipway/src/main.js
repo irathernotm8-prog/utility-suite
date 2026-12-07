@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -18,10 +18,9 @@ function root() {
 const send = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); };
 
 function createWindow() {
-  const dark = nativeTheme.shouldUseDarkColors;
   win = new BrowserWindow({
-    width: 1120, height: 760, minWidth: 880, minHeight: 600, show: false,
-    title: 'Slipway', backgroundColor: dark ? '#1a1e23' : '#e6e9ec',
+    width: 1280, height: 820, minWidth: 1040, minHeight: 640, show: false,
+    title: 'Slipway', backgroundColor: '#050608',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 18, y: 19 },
     autoHideMenuBar: true,

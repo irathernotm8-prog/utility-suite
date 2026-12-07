@@ -1,15 +1,21 @@
-/* Slipway renderer. The checks come from `./utility check --json`; this file only shows them. */
+/* Slipway renderer: a departures board for app updates. The checks come from `./utility check --json`;
+   this file only shows them and runs the commands. Look and feel borrowed from Concourse (board.css, flap.js). */
 const api = window.slipway;
 const $ = (id) => document.getElementById(id);
-const S = { state: null, check: null, filter: 'ship', tab: 'app', sel: null, picked: new Set(), busy: null, lastCheck: 0, lines: 0 };
-const STATE_LABEL = { ready: 'Ready', new: 'New', current: 'Published', unbumped: 'Changed, not bumped', behind: 'Older than GitHub', clash: 'Version clash', missing: 'No package.json', edited: 'Edited' };
-const OS = { mac: 'Mac', win: 'Windows', linux: 'Linux' };
+const S = { state: null, check: null, view: 'board', filter: 'ship', sel: null, picked: new Set(), pickTouched: false, busy: null, lastCheck: 0, history: [], run: null };
+const OS = { mac: 'MAC', win: 'WIN', linux: 'LINUX' };
+// status → what the board shows (flap text, tone) and a plain sentence for the hero/gate
+const STATUS = {
+  ready: ['READY', 'green'], new: ['NEW', 'green'], current: ['PUBLISHED', 'dim'], edited: ['EDITED', null],
+  unbumped: ['NOT BUMPED', null], behind: ['BEHIND', 'red'], clash: ['CLASH', 'red'], missing: ['NO PACKAGE', 'red'],
+};
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v; // only ever our own icon SVGs
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'text') el.textContent = v;
     else el.setAttribute(k, v === true ? '' : v);
@@ -17,266 +23,380 @@ function h(tag, attrs = {}, ...kids) {
   for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
   return el;
 }
-function toast(msg, ms = 3200) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms); }
-const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(); };
-
-// ── edits per app, from the check's git status ──
-function editsByApp() {
-  const by = {};
-  for (const f of S.check?.git?.dirty || []) if (f.startsWith('apps/')) { const id = f.split('/')[1]; by[id] = (by[id] || 0) + 1; }
-  return by;
+const flapEl = (text, o = {}) => { const s = h('span'); flap(s, text, { ...o, instant: o.instant !== false }); return s; };
+const btn = (label, onclick, cls = 'btn sm', icon) => h('button', { class: cls, onclick }, icon ? h('span', { html: ic(icon) }) : '', label);
+function toast(msg, tone = '', ms = 3600) {
+  const t = h('div', { class: `toast ${tone}`, text: msg });
+  $('toasts').append(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 320); }, ms);
 }
+const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const editsByApp = () => { const by = {}; for (const f of S.check?.git?.dirty || []) if (f.startsWith('apps/')) { const id = f.split('/')[1]; by[id] = (by[id] || 0) + 1; } return by; };
+const appState = (a, edits) => (a.state === 'current' && edits[a.id] ? 'edited' : a.state);
 
-// ── setup ──
-async function showSetup() {
-  $('main').hidden = true; $('publishbar').hidden = true; $('setup').hidden = false;
-  $('btn-sync').hidden = true; $('btn-check').hidden = true;
-  $('clone-dest').textContent = `Downloads to ${S.state.defaultRoot}`;
+// ───────────────────────── setup (a Mac without the folder yet)
+function renderSetup() {
+  setRail(false);
   const t = S.state.tools;
-  const list = $('setup-tools'); list.replaceChildren();
-  const item = (good, label, fix) => list.append(h('li', {}, good ? '✓ ' : '✗ ', h('strong', { text: label }), good ? '' : h('span', { class: 'muted', text: ` — ${fix}` })));
-  item(t.git, 'git', 'run xcode-select --install in Terminal');
-  item(t.node && t.npm, 'Node.js and npm', 'install from nodejs.org (builds need them)');
-  list.append(h('li', {}, '• ', h('strong', { text: 'GitHub sign-in' }), h('span', { class: 'muted', text: ' — comes next; Slipway walks you through it once the folder is here' })));
+  const m = $('main'); m.className = ''; m.replaceChildren();
+  const log = h('pre', { class: 'clonelog', hidden: true });
+  const cloneBtn = btn('Download from GitHub', async () => {
+    log.hidden = false; log.textContent = ''; cloneBtn.disabled = true;
+    const off = api.onLine(({ kind, line }) => { if (kind === 'clone') { log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; } });
+    const r = await api.clone(); off(); cloneBtn.disabled = false;
+    if (r.code === 0) { toast('Downloaded. Checking…', 'green'); boot(); } else toast(r.message || 'Couldn\'t download it.', 'red', 6000);
+  }, 'btn lamp bigbtn', 'sync');
+  m.append(h('div', { class: 'welcome' }, h('div', { class: 'wbrd' },
+    h('div', { class: 'wt' }, flapEl('SLIPWAY', { instant: false })),
+    h('p', { class: 'lede', text: 'Publish Utility Suite updates from this Mac. Slipway checks everything first, so two Macs never clash.' }),
+    h('ol', { class: 'steps' },
+      h('li', { class: t.git ? 'done' : 'bad' }, h('b', { text: 'git' }), t.git ? ' is installed.' : ' is missing. In Terminal, run xcode-select --install.'),
+      h('li', { class: t.node && t.npm ? 'done' : 'bad' }, h('b', { text: 'Node.js and npm' }), t.node && t.npm ? ' are installed.' : ' are missing. Install them from nodejs.org; builds need them.'),
+      h('li', {}, h('b', { text: 'The Utility Package folder. ' }), `Download it to ${S.state.defaultRoot.replace(/^\/Users\/[^/]+/, '~')}, or choose a copy that's already on this Mac.`),
+      h('li', {}, h('b', { text: 'GitHub sign-in. ' }), 'Comes next: Slipway shows a button for it once the folder is here.')),
+    h('div', { class: 'wbtns' }, cloneBtn, btn('Choose folder…', async () => { const r = await api.chooseRoot(); if (r.ok) boot(); else if (r.message) toast(r.message, 'red'); }, 'btn bigbtn')),
+    log)));
+  hydrateIcons(m);
+  renderTicker();
 }
-$('btn-choose').onclick = async () => {
-  const r = await api.chooseRoot();
-  if (r.ok) return boot();
-  if (r.message) toast(r.message);
-};
-$('btn-clone').onclick = async () => {
-  const log = $('setup-log'); log.hidden = false; log.textContent = '';
-  $('btn-clone').disabled = true;
-  const off = api.onLine(({ line }) => { log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; });
-  const r = await api.clone();
-  off(); $('btn-clone').disabled = false;
-  if (r.code === 0) { toast('Downloaded. Checking…'); boot(); } else toast(r.message || 'Couldn\'t download it.', 6000);
-};
 
-// ── checks ──
+// ───────────────────────── checks
 async function runCheck({ quiet } = {}) {
   if (S.busy) return;
   S.lastCheck = Date.now();
-  if (!quiet) setBanner('busy', 'Checking with GitHub…');
-  $('btn-check').disabled = true;
+  if (!quiet) { S.checking = true; if (S.view === 'board') renderHero(); }
   const r = await api.check();
-  $('btn-check').disabled = false;
+  S.checking = false;
   if (r.error === 'no-root') return boot();
-  if (r.error) { S.check = null; setBanner('fail', 'The check couldn\'t run', r.error); renderChecks(); renderApps(); renderPublishbar(); return; }
-  S.check = r;
-  const readyIds = new Set(r.ready);
-  for (const id of [...S.picked]) if (!readyIds.has(id)) S.picked.delete(id);
+  if (r.error) { S.check = null; S.checkError = r.error; render(); return; }
+  S.check = r; S.checkError = null;
+  const ready = new Set(r.ready);
+  for (const id of [...S.picked]) if (!ready.has(id)) S.picked.delete(id);
   if (!S.pickTouched) r.ready.forEach((id) => S.picked.add(id));
   if (!S.sel || !r.apps.find((a) => a.id === S.sel)) S.sel = r.ready[0] || (r.apps.find((a) => a.state !== 'current') || r.apps[0])?.id;
-  renderAll();
+  S.history = await api.history();
+  render();
 }
-function setBanner(kind, title, sub = '') {
-  const b = $('banner'); b.className = `banner ${kind}`;
-  b.replaceChildren(h('span', { class: 'dot' }), h('span', {}, title, sub ? h('span', { class: 'sub', text: `  ${sub}` }) : ''));
+
+// ───────────────────────── board view
+function renderBoard() {
+  const m = $('main'); m.className = 'boardview'; m.replaceChildren();
+  const clock = h('span', { class: 'bigclock', id: 'clock' }), date = h('span', { class: 'bigdate', id: 'date' });
+  m.append(h('header', { class: 'top' },
+    h('div', { class: 'clockwrap' }, clock, h('div', { class: 'cl2' }, date, h('div', { class: 'where', id: 'where' }))),
+    h('div', { class: 'hero', id: 'hero' })));
+  m.append(h('div', { class: 'grid' },
+    h('section', { class: 'board dep' }, h('header', {}, h('span', { class: 'title', text: 'Departures' }), h('span', { class: 'sub', id: 'depSub' }), filterSeg()), h('div', { class: 'body', id: 'depBody' })),
+    h('section', { class: 'board checks' }, h('header', {}, h('span', { class: 'title', text: 'Pre-flight' }), h('span', { class: 'grow' }), h('span', { class: 'sub', id: 'checkedAt' }), btn('', () => runCheck(), 'btn ghost sm icon', 'sync')), h('div', { class: 'body', id: 'checksBody' })),
+    h('section', { class: 'board gate' }, h('header', {}, h('span', { class: 'title', text: 'Gate' }), h('span', { class: 'sub', id: 'gateSub' })), h('div', { class: 'body', id: 'gateBody' }))));
+  tickClock(true);
+  renderHero(); renderWhere(); renderDepartures(); renderChecks(); renderGate();
+  hydrateIcons(m);
 }
-function renderBanner() {
-  const c = S.check;
-  if (!c) return;
-  const fails = c.items.filter((i) => i.state === 'fail');
-  if (fails.length) return setBanner('fail', `Not safe to publish from this Mac yet`, `${fails[0].label}: ${fails[0].detail}${fails.length > 1 ? ` (+${fails.length - 1} more)` : ''}`);
-  const warns = c.items.filter((i) => i.state === 'warn');
-  if (!c.ready.length) return setBanner(warns.length ? 'warn' : 'ok', 'Nothing new to publish', warns.length ? `${warns[0].label}: ${warns[0].detail}` : 'Bump an app\'s version to publish it.');
-  setBanner(warns.length ? 'warn' : 'ok', `Ready to publish ${c.ready.length} app${c.ready.length === 1 ? '' : 's'}`, warns.length ? `${warns.length} thing${warns.length === 1 ? '' : 's'} to look at below` : 'All checks passed');
+function tickClock(instant) {
+  const c = $('clock'); if (!c) return;
+  flapClock(c, Date.now(), { instant });
+  const d = new Date();
+  flap($('date'), d.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short' }).replace(',', ''), { tone: 'dim', instant });
 }
 function renderWhere() {
-  const w = $('where'); w.replaceChildren();
-  w.append(h('span', { class: 'chip', title: 'This Mac', text: S.state.machine }));
-  if (S.state.root) w.append(h('span', { class: 'chip', title: S.state.root, text: S.state.root.replace(/^\/Users\/[^/]+/, '~') }));
-  if (S.check?.repo) w.append(h('span', { class: 'chip', text: S.check.git?.branch ? `${S.check.git.branch} @ ${S.check.git.head}` : S.check.repo }));
+  const w = $('where'); if (!w) return;
+  const g = S.check?.git;
+  w.textContent = [S.state.machine, g?.branch ? `${g.branch} @ ${g.head}` : null].filter(Boolean).join(' · ');
+  w.title = S.state.root || '';
 }
-function renderChecks() {
-  const ul = $('check-list'); ul.replaceChildren();
+function heroState() {
   const c = S.check;
-  $('checked-at').textContent = c ? `checked ${ago(c.at)}` : '';
-  if (!c) return;
-  const order = { fail: 0, warn: 1, info: 2, ok: 3 };
-  const items = c.items.filter((i) => !i.id.startsWith('app-') && !i.id.startsWith('note-')).sort((a, b) => order[a.state] - order[b.state]);
-  const oks = items.filter((i) => i.state === 'ok');
-  for (const i of items.filter((x) => x.state !== 'ok')) ul.append(checkRow(i));
-  if (oks.length) ul.append(h('li', { class: 'collapsed-ok' }, h('span', { class: 'ico ok', text: '✓' }), h('span', {}, oks.map((i) => i.label + (i.id === 'sync' ? ` (${i.detail})` : '')).join(' · '))));
-  const appIssues = c.items.filter((i) => i.id.startsWith('app-') && i.state === 'fail');
-  for (const i of appIssues) ul.append(checkRow(i));
-  const g = c.git || {};
-  $('commit').hidden = !(g.dirty && g.dirty.length && g.ahead && g.behind);
+  if (S.busy === 'publish') return { cls: 'go', flapText: 'PUBLISHING', tone: 'green', sub: 'Building for Mac and Windows, then uploading. Every Utility Hub sees it when this finishes.' };
+  if (S.checking && !c) return { cls: 'idle', flapText: 'CHECKING', tone: null, sub: 'Comparing this Mac with GitHub…' };
+  if (S.checkError) return { cls: 'hold', flapText: 'NO SIGNAL', tone: 'red', sub: S.checkError };
+  if (!c) return { cls: 'idle', flapText: 'CHECKING', tone: null, sub: '' };
+  const fails = c.items.filter((i) => i.state === 'fail');
+  if (fails.length) return { cls: 'hold', flapText: 'HOLD', tone: 'red', sub: `${fails[0].label}: ${fails[0].detail}${fails.length > 1 ? `  (+${fails.length - 1} more)` : ''}` };
+  if (!c.ready.length) return { cls: 'idle', flapText: 'NO DEPARTURES', tone: 'dim', sub: 'Every app is published. Bump an app\'s version at its gate to send it out.' };
+  const warns = c.items.filter((i) => i.state === 'warn');
+  return { cls: 'go', flapText: `READY ${S.picked.size}/${c.ready.length}`, tone: 'green', sub: warns.length ? `${warns[0].label}: ${warns[0].detail}` : 'All pre-flight checks passed. Mac and Windows.' };
 }
-function checkRow(i) {
-  const icon = { ok: '✓', fail: '✕', warn: '!', info: 'i' }[i.state];
-  const act = h('div', { class: 'act' });
-  if (i.id === 'sync' && i.state !== 'ok' && !(S.check.git.dirty.length && S.check.git.ahead)) act.append(h('button', { class: 'btn small', onclick: doSync, text: 'Sync now' }));
-  if (i.id === 'gh' && i.state !== 'ok') act.append(h('button', { class: 'btn small', onclick: async () => { const r = await api.githubSetup(); toast(r.ok ? 'Finish signing in in Terminal, then come back here.' : r.message, 5000); }, text: 'Set up GitHub' }));
-  if (i.id === 'lock' && i.state === 'fail') act.append(h('button', { class: 'btn ghost small', onclick: clearLock, text: 'Clear lock…' }));
-  if (i.id === 'unsaved' && i.state !== 'ok') act.append(h('button', { class: 'link', onclick: () => { S.filter = 'changed'; renderFilter(); renderApps(); }, text: 'Show edited apps' }));
-  return h('li', {}, h('span', { class: `ico ${i.state}`, text: icon }),
-    h('div', {}, h('span', { class: 'label', text: i.label }), i.detail ? h('span', { class: 'detail', text: `  ${i.detail}` }) : '', i.fix && i.state !== 'ok' ? h('span', { class: 'fix', text: i.fix }) : '', act.childNodes.length ? act : ''));
+function renderHero() {
+  const el = $('hero'); if (!el) return;
+  const s = heroState();
+  el.className = `hero ${s.cls}`;
+  const f = h('span');
+  el.replaceChildren(h('div', { class: 'hl' }, f, h('div', { class: 'hm', text: s.sub, title: s.sub })),
+    h('div', { class: 'hbtns' },
+      btn('Dry run', dryRun, 'btn bigbtn', 'play'),
+      Object.assign(btn(S.busy === 'publish' ? 'Publishing' : `Publish${S.picked.size ? ` ${S.picked.size}` : ''}`, confirmPublish, 'btn lamp bigbtn', 'depart'), { id: 'pubBtn' })));
+  const can = S.check && S.check.ok && S.picked.size > 0 && !S.busy;
+  el.querySelector('#pubBtn').disabled = !can;
+  el.querySelectorAll('.btn')[0].disabled = !S.check || !S.picked.size || !!S.busy;
+  flap(f, s.flapText, { tone: s.tone });
+  updatePip();
 }
-
-// ── apps ──
-function appState(a, edits) { return a.state === 'current' && edits[a.id] ? 'edited' : a.state; }
-function renderFilter() { for (const b of $('filter').children) b.setAttribute('aria-selected', String(b.dataset.f === S.filter)); }
-function renderApps() {
-  const ul = $('app-list'); ul.replaceChildren();
-  if (!S.check) return;
+function filterSeg() {
+  const seg = h('div', { class: 'seg', id: 'filter' });
+  for (const [k, l] of [['ship', 'To publish'], ['changed', 'Changed'], ['all', 'All']]) seg.append(h('button', { class: S.filter === k ? 'on' : '', onclick: () => { S.filter = k; seg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', ['ship', 'changed', 'all'][i] === k)); renderDepartures(); }, text: l }));
+  return seg;
+}
+function renderDepartures() {
+  const body = $('depBody'); if (!body) return;
+  body.replaceChildren();
+  const c = S.check;
+  if (!c) { body.append(h('div', { class: 'empty', text: S.checkError ? 'No signal from the check' : 'Reading the board…' })); return; }
   const edits = editsByApp();
-  const list = S.check.apps.filter((a) => S.filter === 'all' ? true : S.filter === 'ship' ? S.check.ready.includes(a.id) || ['behind', 'clash'].includes(a.state) : a.state !== 'current' || edits[a.id]);
+  const list = c.apps.filter((a) => S.filter === 'all' ? true : S.filter === 'ship' ? c.ready.includes(a.id) || ['behind', 'clash'].includes(a.state) : a.state !== 'current' || edits[a.id]);
+  $('depSub').textContent = `${c.ready.length} ready · ${c.apps.length} apps`;
   if (!list.length) {
-    ul.append(h('li', { class: 'empty', text: S.filter === 'ship' ? 'No app has a new version yet. Pick one under All and bump it.' : 'Nothing has changed since the last publish.' }));
+    body.append(h('div', { class: 'empty', text: S.filter === 'ship' ? 'No departures scheduled. Pick an app under All and bump its version.' : 'Nothing has changed since the last publish.' }));
     return;
   }
+  const tb = h('tbody');
   for (const a of list) {
     const st = appState(a, edits);
-    const ready = S.check.ready.includes(a.id);
-    const box = ready ? h('input', { type: 'checkbox', title: 'Include in this publish', onclick: (e) => e.stopPropagation(), onchange: (e) => { S.pickTouched = true; e.target.checked ? S.picked.add(a.id) : S.picked.delete(a.id); renderPublishbar(); } }) : h('span');
-    if (ready) box.checked = S.picked.has(a.id);
-    const pub = Object.entries(a.published || {}).filter(([, p]) => p).map(([, p]) => p.version);
-    const was = [...new Set(pub)].join('/');
-    ul.append(h('li', { class: `app-row${S.sel === a.id ? ' sel' : ''}`, onclick: () => { S.sel = a.id; S.tab = 'app'; renderTabs(); renderApps(); renderDetail(); } },
-      box,
-      h('div', {}, h('div', { class: 'nm', text: a.name }), h('div', { class: 'vv num', text: ready && was ? `${was} → ${a.version}` : (a.version || '—') + (a.platforms.length === 1 ? ` · ${OS[a.platforms[0]]} only` : '') })),
-      h('span', { class: `badge b-${st}`, text: STATE_LABEL[st] || st })));
+    const ready = c.ready.includes(a.id);
+    const tick = h('input', { type: 'checkbox', class: 'tick', title: ready ? 'Include in this publish' : 'Nothing new to publish', disabled: !ready || !!S.busy, onclick: (e) => e.stopPropagation(),
+      onchange: (e) => { S.pickTouched = true; e.target.checked ? S.picked.add(a.id) : S.picked.delete(a.id); renderHero(); } });
+    tick.checked = ready && S.picked.has(a.id);
+    const pubs = [...new Set(Object.values(a.published || {}).filter(Boolean).map((p) => p.version))];
+    const ver = h('span', { class: 'ver' }, ready && pubs.length ? [h('span', { class: 'from', text: pubs.join('/') }), h('span', { class: 'arr', text: '→' }), h('span', { class: 'to', text: a.version })] : h('span', { class: ready ? 'to' : 'from', text: a.version || '—' }));
+    const [txt, tone] = STATUS[st] || [st.toUpperCase(), null];
+    const status = h('span'); flap(status, txt, { tone, len: 10, instant: true });
+    tb.append(h('tr', { class: `drow${S.sel === a.id ? ' sel' : ''}${st === 'current' ? ' gone' : ''}`, onclick: () => { S.sel = a.id; renderDepartures(); renderGate(); } },
+      h('td', { class: 'cb' }, tick),
+      h('td', {}, h('div', { class: 'appn', text: a.name }), a.detail && st !== 'current' ? h('div', { class: 'appd', text: a.detail, title: a.detail }) : ''),
+      h('td', { class: 'time' }, ver),
+      h('td', { class: 'gate' }, h('span', { class: 'plats' }, a.platforms.map((p) => h('span', { class: 'tag', text: OS[p] })))),
+      h('td', { class: 'status' }, status)));
   }
+  body.append(h('table', { class: 'rows' }, h('thead', {}, h('tr', {}, h('th', {}), h('th', { text: 'App' }), h('th', { text: 'Version' }), h('th', { text: 'Platform' }), h('th', { text: 'Status' }))), tb));
 }
-
-// ── detail ──
-async function renderDetail() {
-  const pane = $('pane-app'); pane.replaceChildren();
+function renderChecks() {
+  const body = $('checksBody'); if (!body) return;
+  body.replaceChildren();
+  const c = S.check;
+  $('checkedAt').textContent = c ? ago(c.at) : '';
+  if (!c) { body.append(h('div', { class: 'empty', text: S.checkError || 'Checking…' })); return; }
+  const order = { fail: 0, warn: 1, info: 2, ok: 3 };
+  const items = c.items.filter((i) => !i.id.startsWith('note-') && !(i.id.startsWith('app-') && i.state !== 'fail')).sort((a, b) => order[a.state] - order[b.state]);
+  for (const i of items.filter((x) => x.state !== 'ok')) body.append(checkRow(i));
+  const oks = items.filter((i) => i.state === 'ok');
+  if (oks.length) body.append(h('div', { class: 'ck okline' }, h('span', { class: 'lampdot ok' }), h('div', {}, h('div', { class: 'lb', text: `${oks.length} clear` }), h('div', { class: 'dt', text: oks.map((i) => i.label).join(' · ') }))));
+  const g = c.git || {};
+  if (g.dirty?.length && g.ahead && g.behind) {
+    const inp = h('input', { class: 'input', placeholder: 'Describe these edits, e.g. Lumen: new chart filters', maxlength: '120' });
+    body.append(h('div', { class: 'commit' }, inp, btn('Commit', async () => { const r = await api.commit(inp.value); if (r.ok) { toast('Committed. Sync can combine them now.', 'green'); runCheck({ quiet: true }); } else toast(r.message, 'red'); }, 'btn sm', 'commit')));
+  }
+  hydrateIcons(body);
+}
+function checkRow(i) {
+  const acts = h('div', { class: 'acts' });
+  const g = S.check.git;
+  if (i.id === 'sync' && i.state !== 'ok' && !(g.dirty.length && g.ahead)) acts.append(btn('Sync now', doSync, 'btn sm', 'sync'));
+  if (i.id === 'gh' && i.state !== 'ok') acts.append(btn('Set up GitHub', async () => { const r = await api.githubSetup(); toast(r.ok ? 'Finish signing in in Terminal, then come back here.' : r.message, r.ok ? '' : 'red', 5000); }, 'btn sm'));
+  if (i.id === 'lock' && i.state === 'fail') acts.append(btn('Clear lock…', clearLock, 'btn sm danger', 'lock'));
+  if (i.id === 'unsaved' && i.state !== 'ok') acts.append(btn('Show edited apps', () => { S.filter = 'changed'; renderBoard(); }, 'btn ghost sm'));
+  return h('div', { class: 'ck' }, h('span', { class: `lampdot ${i.state}` }),
+    h('div', {}, h('div', { class: 'lb', text: i.label }), i.detail ? h('div', { class: 'dt', text: i.detail }) : '', i.fix && i.state !== 'ok' ? h('div', { class: 'fx', text: i.fix }) : '', acts.childNodes.length ? acts : ''));
+}
+async function renderGate() {
+  const body = $('gateBody'); if (!body) return;
   const a = S.check?.apps.find((x) => x.id === S.sel);
-  if (!a) { pane.append(h('p', { class: 'empty', text: 'Pick an app on the left.' })); return; }
+  if (!a) { body.replaceChildren(h('div', { class: 'empty', text: 'Pick an app on the board' })); $('gateSub').textContent = ''; return; }
+  const [notes, files] = await Promise.all([api.notes(a.name), api.changes(a.id)]);
+  if (S.sel !== a.id) return; // the selection moved while reading
+  body.replaceChildren();
+  $('gateSub').textContent = a.platforms.map((p) => OS[p]).join(' · ');
   const edits = editsByApp();
   const st = appState(a, edits);
-  pane.append(h('div', { class: 'detail-head' }, h('h1', { text: a.name }), h('span', { class: `badge b-${st}`, text: STATE_LABEL[st] || st })));
-  const vers = h('div', { class: 'vers' }, h('div', { class: 'ver' }, h('div', { class: 'k', text: 'This Mac' }), h('div', { class: 'v num', text: a.version || '—' })));
-  for (const t of a.platforms) vers.append(h('div', { class: 'ver' }, h('div', { class: 'k', text: `Published · ${OS[t]}` }), h('div', { class: 'v num', text: a.published?.[t]?.version || 'never' })));
-  pane.append(vers);
-  if (a.detail && ['behind', 'clash', 'unbumped', 'missing'].includes(a.state)) pane.append(h('div', { class: `callout ${a.state === 'unbumped' || a.state === 'missing' ? 'warn' : 'fail'}`, text: a.detail }));
+  const [txt, tone] = STATUS[st] || [st.toUpperCase(), null];
+  body.append(h('div', { class: 'gname' }, flapEl(a.name, { tone: 'white' }), h('span', { class: 'grow' }), flapEl(txt, { tone })));
+  const vg = h('div', { class: 'vgrid' }, h('div', { class: 'vbox' }, h('span', { class: 'eyebrow', text: 'This Mac' }), flapEl(a.version || '—')));
+  for (const p of a.platforms) vg.append(h('div', { class: 'vbox' }, h('span', { class: 'eyebrow', text: `Out · ${OS[p]}` }), flapEl(a.published?.[p]?.version || 'NEVER', { tone: 'dim' })));
+  body.append(vg);
+  if (a.detail && ['behind', 'clash', 'missing'].includes(a.state)) body.append(h('div', { class: 'callout red', text: a.detail }));
+  if (a.state === 'unbumped') body.append(h('div', { class: 'callout lamp', text: `${a.detail}. Bump it so Utility Hub offers the update.` }));
 
-  // version
-  const vin = h('input', { type: 'text', value: a.version || '', 'aria-label': 'Version', class: 'num' });
-  const bump = (part) => async () => { const r = await api.bump(a.id, a.version, part); r.ok ? (toast(`${a.name} is now ${r.version}`), runCheck({ quiet: true })) : toast(r.message); };
-  pane.append(h('div', { class: 'section' }, h('h2', { text: 'Version' }),
-    h('p', { class: 'muted small', text: 'Utility Hub only offers an update when this goes up. Use patch for fixes, minor for new features.' }),
-    h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: bump('patch'), disabled: S.busy || !a.version, text: 'Bump patch' }), h('button', { class: 'btn ghost small', onclick: bump('minor'), disabled: S.busy || !a.version, text: 'Minor' }), h('button', { class: 'btn ghost small', onclick: bump('major'), disabled: S.busy || !a.version, text: 'Major' }),
-      h('span', { class: 'muted small', text: 'or set' }), vin, h('button', { class: 'btn ghost small', disabled: S.busy, onclick: async () => { const r = await api.setVersion(a.id, vin.value.trim()); r.ok ? (toast(`${a.name} is now ${r.version}`), runCheck({ quiet: true })) : toast(r.message); }, text: 'Set' }))));
+  const vin = h('input', { class: 'input ver-in', value: a.version || '', 'aria-label': 'Version' });
+  const done = (r) => { if (r.ok) { toast(`${a.name} is now ${r.version}`, 'green'); runCheck({ quiet: true }); } else toast(r.message, 'red'); };
+  const off = !!S.busy || !a.version;
+  body.append(h('div', { class: 'sec' }, h('span', { class: 'eyebrow', text: 'Version' }),
+    h('div', { class: 'row' },
+      Object.assign(btn('Patch', async () => done(await api.bump(a.id, a.version, 'patch')), 'btn sm'), { disabled: off }),
+      Object.assign(btn('Minor', async () => done(await api.bump(a.id, a.version, 'minor')), 'btn sm'), { disabled: off }),
+      Object.assign(btn('Major', async () => done(await api.bump(a.id, a.version, 'major')), 'btn sm'), { disabled: off }),
+      h('span', { class: 'grow' }), vin, Object.assign(btn('Set', async () => done(await api.setVersion(a.id, vin.value.trim())), 'btn ghost sm'), { disabled: !!S.busy })),
+    h('div', { class: 'dim small', text: 'Patch for fixes, minor for new features. Utility Hub only offers an update when this goes up.' })));
 
-  // what's new
-  const notes = await api.notes(a.name);
   const current = notes.filter((n) => n.version === a.version);
-  const ta = h('textarea', { placeholder: `What changed in ${a.name} ${a.version}? This is what Utility Hub shows under "What's new".`, maxlength: '400' });
-  pane.append(h('div', { class: 'section' }, h('h2', { text: `What's new in ${a.version || ''}` }),
-    current.length ? h('ul', { class: 'note-list' }, current.map((n) => h('li', {}, n.text || h('span', { class: 'muted', text: '(no text)' }), h('div', { class: 'when', text: n.date })))) : h('p', { class: 'muted small', text: a.ship.length ? 'No note yet for this version.' : 'Notes are added to the version on this Mac.' }),
-    ta, h('div', { class: 'row gap-top' }, h('button', { class: 'btn small', disabled: S.busy, onclick: async () => { if (!ta.value.trim()) return toast('Write a line about what changed first.'); const r = await api.note(a.id, ta.value); r.ok ? (toast('Note added'), runCheck({ quiet: true })) : toast(r.message || 'Couldn\'t add it.'); }, text: 'Add note' }))));
+  const ta = h('textarea', { class: 'input', rows: '2', placeholder: `What changed in ${a.version}? Utility Hub shows this under "What's new".`, maxlength: '400' });
+  body.append(h('div', { class: 'sec' }, h('span', { class: 'eyebrow', text: `What's new in ${a.version || ''}` }),
+    current.length ? h('div', { class: 'notes' }, current.map((n) => h('div', { class: 'note' }, n.text || h('span', { class: 'dim', text: '(no text)' }), h('span', { class: 'nd', text: n.date })))) : (a.ship.length ? h('div', { class: 'callout lamp', text: 'No note yet for this version.' }) : ''),
+    ta, h('div', { class: 'row' }, Object.assign(btn('Add note', async () => {
+      if (!ta.value.trim()) return toast('Write a line about what changed first.', 'red');
+      const r = await api.note(a.id, ta.value); if (r.ok) { toast('Note added', 'green'); runCheck({ quiet: true }); } else toast(r.message || 'Couldn\'t add it.', 'red');
+    }, 'btn sm'), { disabled: !!S.busy }))));
 
-  // edits
-  const files = await api.changes(a.id);
-  if (files.length) pane.append(h('div', { class: 'section' }, h('h2', { text: `Uncommitted edits (${files.length})` }),
-    h('p', { class: 'muted small', text: 'Publishing commits and pushes these with the update.' }),
-    h('ul', { class: 'file-list' }, files.slice(0, 40).map((f) => h('li', {}, h('b', { text: f.state }), f.file))), files.length > 40 ? h('p', { class: 'muted small', text: `…and ${files.length - 40} more` }) : ''));
-  if (notes.length > current.length) pane.append(h('div', { class: 'section' }, h('h2', { text: 'Earlier versions' }), h('ul', { class: 'note-list' }, notes.filter((n) => n.version !== a.version).slice(0, 8).map((n) => h('li', {}, h('strong', { class: 'num', text: `${n.version}  ` }), n.text, h('div', { class: 'when', text: n.date }))))));
-  pane.append(h('div', { class: 'section' }, h('button', { class: 'link', onclick: () => api.openPath(`apps/${a.id}`), text: `Open apps/${a.id} in Finder` })));
+  if (files.length) body.append(h('div', { class: 'sec' }, h('span', { class: 'eyebrow', text: `Uncommitted edits · ${files.length}` }),
+    h('div', { class: 'files' }, files.slice(0, 30).map((f) => h('div', {}, h('b', { text: f.state }), f.file)), files.length > 30 ? h('div', { text: `…and ${files.length - 30} more` }) : ''),
+    h('div', { class: 'dim small', text: 'Publishing commits and pushes these with the update.' })));
+  const older = notes.filter((n) => n.version !== a.version).slice(0, 6);
+  if (older.length) body.append(h('div', { class: 'sec' }, h('span', { class: 'eyebrow', text: 'Earlier' }), h('div', { class: 'notes' }, older.map((n) => h('div', { class: 'note' }, h('span', { class: 'nv', text: n.version }), n.text, h('span', { class: 'nd', text: n.date }))))));
+  body.append(h('div', {}, h('button', { class: 'linkbtn', onclick: () => api.openPath(`apps/${a.id}`), html: `${ic('folder')}<span>Open apps/${a.id}</span>` })));
 }
 
-// ── history ──
-async function renderHistory() {
-  const pane = $('pane-history'); pane.replaceChildren();
-  const list = await api.history();
+// ───────────────────────── log view
+function renderLog() {
+  const m = $('main'); m.className = 'logview'; m.replaceChildren();
   const repo = S.check?.repo;
-  if (repo) pane.append(h('p', { class: 'small' }, h('button', { class: 'link', onclick: () => api.openRelease(repo), text: 'Open the release page on GitHub' })));
-  if (!list.length) { pane.append(h('p', { class: 'empty', text: 'No publishes yet.' })); return; }
-  pane.append(h('ul', { class: 'hist' }, list.map((x) => h('li', {},
-    h('div', {}, h('div', { class: 'apps-l', text: x.apps || '(nothing new)' }), h('div', { class: 'meta', text: `${new Date(x.date).toLocaleString()} · ${x.author}` })),
-    repo ? h('a', { onclick: () => api.openCommit(repo, x.hash), text: x.hash }) : h('span', { class: 'meta', text: x.hash })))));
-}
-function renderTabs() {
-  for (const b of $('tabs').children) b.setAttribute('aria-selected', String(b.dataset.t === S.tab));
-  $('pane-app').hidden = S.tab !== 'app'; $('pane-history').hidden = S.tab !== 'history';
+  m.append(h('header', { class: 'top' }, h('div', { class: 'hl' }, flapEl('DEPARTED', { instant: false }), h('div', { class: 'hm', text: 'Every publish from any Mac, newest first.' })), h('span', { class: 'grow' }),
+    repo ? btn('Release page', () => api.openRelease(repo), 'btn', 'ext') : ''));
+  const board = h('section', { class: 'board logboard' }, h('header', {}, h('span', { class: 'title', text: 'Log' }), h('span', { class: 'sub', text: `${S.history.length} publishes` })));
+  const body = h('div', { class: 'body' });
+  if (!S.history.length) body.append(h('div', { class: 'empty', text: 'No publishes yet' }));
+  else {
+    const tb = h('tbody');
+    for (const x of S.history) {
+      const d = new Date(x.date);
+      const t = h('span'); flap(t, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, { instant: true });
+      tb.append(h('tr', { class: 'drow', onclick: () => repo && api.openCommit(repo, x.hash) },
+        h('td', { class: 'time' }, t), h('td', { class: 'when gate', text: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase() }),
+        h('td', {}, h('div', { class: 'appn', text: x.apps || '(nothing new)' })), h('td', { class: 'gate', text: x.author.toUpperCase() }), h('td', { class: 'act' }, h('span', { class: 'tag', text: x.hash }))));
+    }
+    body.append(h('table', { class: 'rows' }, h('thead', {}, h('tr', {}, h('th', { text: 'Time' }), h('th', { text: 'Date' }), h('th', { text: 'Apps' }), h('th', { text: 'By' }), h('th', { text: 'Commit' }))), tb));
+  }
+  board.append(body); m.append(board);
+  hydrateIcons(m);
 }
 
-// ── publish ──
-function renderPublishbar() {
-  const c = S.check;
-  const bar = $('publishbar'); bar.hidden = false;
-  const n = S.picked.size;
-  const sum = $('pb-summary'); sum.replaceChildren();
-  if (!c) sum.append('Run the checks to see what can be published.');
-  else if (!c.ready.length) sum.append('Nothing has a new version yet.');
-  else {
-    const names = c.apps.filter((a) => S.picked.has(a.id)).map((a) => `${a.name} ${a.version}`);
-    sum.append(h('strong', { text: n ? `${n} of ${c.ready.length} selected: ` : 'Nothing selected. ' }), names.join(', '), n ? h('span', { text: ' — Mac and Windows' }) : '');
+// ───────────────────────── ticker
+function renderTicker(line) {
+  const tape = $('tape'), label = $('tickLabel');
+  if (S.busy) {
+    label.textContent = { publish: 'PUBLISHING', sync: 'SYNCING', 'dry-run': 'DRY RUN', unlock: 'UNLOCKING' }[S.busy] || 'WORKING';
+    label.className = 'label busy';
+    tape.className = 'tape still';
+    if (line != null) tape.replaceChildren(h('span', { class: 'led', text: line }));
+    return;
   }
-  const can = !!c && c.ok && n > 0 && !S.busy;
-  $('btn-publish').disabled = !can;
-  $('btn-publish').textContent = S.busy === 'publish' ? 'Publishing…' : n ? `Publish ${n} app${n === 1 ? '' : 's'}` : 'Publish';
-  $('btn-dry').disabled = !c || !n || !!S.busy;
-  $('btn-sync').disabled = !!S.busy; $('btn-check').disabled = !!S.busy;
+  label.className = `label${S.check && !S.check.ok ? ' red' : ''}`;
+  label.textContent = S.check && !S.check.ok ? 'HOLD' : 'LIVE';
+  tape.className = 'tape';
+  const items = [];
+  const c = S.check;
+  if (c) {
+    const g = c.git || {};
+    items.push(['', g.behind ? `GITHUB IS ${g.behind} AHEAD — SYNC BEFORE EDITING` : `SOURCE IN STEP WITH GITHUB · ${g.head || ''}`]);
+    if (c.ready.length) items.push(['green', `NOW BOARDING: ${c.apps.filter((a) => c.ready.includes(a.id)).map((a) => `${a.name} ${a.version}`).join(' · ')}`]);
+    if (c.lock && !c.lock.mine) items.push(['red', `${c.lock.machine} IS PUBLISHING (${c.lock.ageMin} MIN)`]);
+    for (const x of S.history.slice(0, 5)) items.push(['dim', `DEPARTED ${ago(x.date).toUpperCase()}: ${x.apps}`]);
+  } else items.push(['', S.state?.root ? 'CHECKING WITH GITHUB…' : 'WELCOME TO SLIPWAY']);
+  tape.replaceChildren(...items.map(([tone, t]) => h('span', { class: `led ${tone}`, text: t })));
 }
-function selectedApps() { return S.check && S.picked.size === S.check.ready.length ? [] : [...S.picked]; }
-async function doTask(kind, fn, title) {
-  openDrawer(title);
+
+// ───────────────────────── publish, dry run, sync
+function confirmPublish() {
+  const c = S.check;
+  const apps = c.apps.filter((a) => S.picked.has(a.id));
+  const scrim = h('div', { class: 'scrim', onclick: (e) => { if (e.target === scrim) scrim.remove(); } });
+  const go = btn(`Publish ${apps.length}`, () => { scrim.remove(); doTask('publish', () => api.publish(selectedApps())); }, 'btn lamp', 'depart');
+  scrim.append(h('div', { class: 'modal' },
+    h('header', {}, flapEl('FINAL CALL', { instant: false })),
+    h('div', { class: 'mbody' }, 'Slipway checks again, builds for Mac and Windows, uploads, then pushes the source. Every Utility Hub sees the update when it finishes.',
+      h('ul', { class: 'mlist' }, apps.map((a) => h('li', {}, h('b', { text: a.name }), h('span', { class: 'ver' }, h('span', { class: 'from', text: [...new Set(Object.values(a.published || {}).filter(Boolean).map((p) => p.version))].join('/') || 'new' }), h('span', { class: 'arr', text: '→' }), h('span', { class: 'to', text: a.version }), h('span', { class: 'arr', text: ' ' }), h('span', { class: 'from', text: a.ship.map((p) => OS[p]).join(' + ') })))))),
+    h('footer', {}, btn('Not yet', () => scrim.remove(), 'btn'), go)));
+  $('layer').append(scrim);
+  hydrateIcons(scrim);
+  setTimeout(() => go.focus(), 50);
+}
+const selectedApps = () => (S.check && S.picked.size === S.check.ready.length ? [] : [...S.picked]);
+const dryRun = () => doTask('dry-run', () => api.dryRun(selectedApps()));
+const doSync = () => doTask('sync', () => api.sync());
+async function clearLock() { const r = await api.clearLock(); if (!r.cancelled) { toast(r.code === 0 ? 'Lock cleared' : r.message, r.code === 0 ? 'green' : 'red'); runCheck({ quiet: true }); } }
+
+function openRun(kind) {
+  const title = { publish: 'Publishing', 'dry-run': 'Dry run', sync: 'Syncing', unlock: 'Clearing lock' }[kind] || 'Working';
+  $('layer').querySelector('.run')?.remove();
+  const step = h('span', { class: 'stepflap' });
+  const pre = h('pre');
+  const stop = btn('Stop', () => { if (kind !== 'publish') return api.cancel(); askStop(); }, 'btn sm danger', 'stop');
+  const close = btn('', () => run.remove(), 'btn ghost sm icon', 'x');
+  close.hidden = true;
+  const run = h('section', { class: 'board run' },
+    h('header', {}, h('span', { class: 'title', text: title }), step, h('span', { class: 'grow' }), stop, close), h('div', { class: 'bar' }), pre);
+  $('layer').append(run); hydrateIcons(run);
+  flap(step, 'BOARDING', { tone: 'dim', len: 14 });
+  S.run = { el: run, pre, step, stop, close, lines: 0 };
+}
+function askStop() {
+  const scrim = h('div', { class: 'scrim', onclick: (e) => { if (e.target === scrim) scrim.remove(); } });
+  scrim.append(h('div', { class: 'modal' }, h('header', {}, flapEl('STOP?', { tone: 'red' })),
+    h('div', { class: 'mbody', text: 'Whatever finished uploading stays up, and the next publish carries on from there without rebuilding it.' }),
+    h('footer', {}, btn('Keep going', () => scrim.remove(), 'btn'), btn('Stop publishing', () => { scrim.remove(); api.cancel(); }, 'btn danger', 'stop'))));
+  $('layer').append(scrim); hydrateIcons(scrim);
+}
+function runLine(text, cls) {
+  const r = S.run; if (!r) return;
+  const near = r.pre.scrollHeight - r.pre.scrollTop - r.pre.clientHeight < 40;
+  r.pre.append(h('div', { class: cls || '', text }));
+  if (++r.lines > 4000) r.pre.firstChild.remove();
+  if (near) r.pre.scrollTop = r.pre.scrollHeight;
+}
+async function doTask(kind, fn) {
+  openRun(kind);
   const r = await fn();
-  if (r.cancelled) logLine('Stopped.', 'err');
-  else if (r.code === 0) logLine(kind === 'publish' ? 'Done. Every Utility Hub will see the update within 15 minutes.' : 'Done.', 'ok');
-  else if (!($('log').textContent || '').includes(r.message || '\u0000')) logLine(r.message || 'It stopped with an error.', 'err');
-  $('drawer-step').textContent = r.code === 0 ? 'Finished' : r.cancelled ? 'Stopped' : 'Stopped with a problem';
-  if (r.code === 0 && kind === 'publish') { toast('Published'); notify('Slipway', 'Publish finished.'); }
-  else if (r.code !== 0 && !r.cancelled && kind === 'publish') notify('Slipway', 'Publish stopped with a problem.');
+  await new Promise((res) => setTimeout(res, 200)); // let the last log lines arrive before judging the result
+  const run = S.run;
+  if (run) {
+    run.stop.hidden = true; run.close.hidden = false;
+    if (r.cancelled) { runLine('Stopped.', 'er'); run.el.classList.add('failed'); flap(run.step, 'STOPPED', { tone: 'red', len: 14 }); }
+    else if (r.code === 0) { runLine(kind === 'publish' ? 'Done. Every Utility Hub sees the update within 15 minutes.' : 'Done.', 'ok'); run.el.classList.add('done'); flap(run.step, kind === 'publish' ? 'DEPARTED' : 'DONE', { tone: 'green', len: 14 }); }
+    else { if (!run.pre.textContent.includes(r.message || '\u0000')) runLine(r.message || 'It stopped with an error.', 'er'); run.el.classList.add('failed'); flap(run.step, 'HELD', { tone: 'red', len: 14 }); }
+  }
+  if (kind === 'publish') {
+    if (r.code === 0) { toast('Published', 'green'); notify('Slipway', 'Publish finished.'); }
+    else if (!r.cancelled) notify('Slipway', 'Publish stopped with a problem.');
+  }
   await runCheck({ quiet: true });
-  if (S.tab === 'history') renderHistory();
-  return r;
 }
 function notify(title, body) { try { if (!document.hasFocus()) new Notification(title, { body }); } catch {} }
-const doSync = () => doTask('sync', () => api.sync(), 'Syncing with GitHub');
-async function clearLock() { const r = await api.clearLock(); if (!r.cancelled) { toast(r.code === 0 ? 'Lock cleared' : r.message); runCheck({ quiet: true }); } }
 
-$('btn-publish').onclick = () => {
-  const names = S.check.apps.filter((a) => S.picked.has(a.id)).map((a) => `${a.name} ${a.version}`);
-  if (!confirm(`Publish ${names.join(', ')} to every Utility Hub?\n\nSlipway checks again, builds for Mac and Windows, uploads, then pushes the source.`)) return;
-  doTask('publish', () => api.publish(selectedApps()), 'Publishing');
-};
-$('btn-dry').onclick = () => doTask('dry-run', () => api.dryRun(selectedApps()), 'Dry run (nothing is built or uploaded)');
-$('btn-sync').onclick = doSync;
-$('btn-check').onclick = () => runCheck();
-$('btn-commit').onclick = async () => { const r = await api.commit($('commit-msg').value); if (r.ok) { $('commit-msg').value = ''; toast('Committed. Sync can combine now.'); runCheck({ quiet: true }); } else toast(r.message); };
-$('filter').onclick = (e) => { if (e.target.dataset.f) { S.filter = e.target.dataset.f; renderFilter(); renderApps(); } };
-$('tabs').onclick = (e) => { if (e.target.dataset.t) { S.tab = e.target.dataset.t; renderTabs(); S.tab === 'history' ? renderHistory() : renderDetail(); } };
-
-// ── log drawer ──
-function openDrawer(title) { $('drawer').hidden = false; $('btn-log').hidden = false; $('drawer-title').textContent = title; $('drawer-step').textContent = ''; $('log').replaceChildren(); S.lines = 0; }
-function logLine(text, cls) {
-  const log = $('log');
-  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-  log.append(h('div', { class: cls || '', text }));
-  if (++S.lines > 4000) log.firstChild.remove();
-  if (near) log.scrollTop = log.scrollHeight;
-}
 api.onLine(({ kind, line, isErr }) => {
   if (kind === 'clone') return;
-  const t = line.trim();
-  if (!t) return;
-  const cls = /^▸/.test(t) ? 'step' : /^✓/.test(t) ? 'ok' : /^✗/.test(t) || (isErr && /error|fail/i.test(t)) ? 'err' : '';
-  if (cls === 'step') $('drawer-step').textContent = t.replace(/^▸\s*/, '');
-  logLine(line, cls);
+  const t = line.trim(); if (!t) return;
+  const cls = /^▸/.test(t) ? 's' : /^✓/.test(t) ? 'ok' : /^✗/.test(t) || (isErr && /error|fail/i.test(t)) ? 'er' : '';
+  if (cls === 's' && S.run) flap(S.run.step, t.replace(/^▸\s*/, '').replace(/[^A-Za-z0-9 :./-]/g, '').slice(0, 14), { len: 14 });
+  runLine(line, cls);
+  renderTicker(t.replace(/^[▸✓✗•!]\s*/, ''));
 });
-api.onTaskStart((kind) => { S.busy = kind; $('btn-cancel').hidden = false; renderPublishbar(); });
-api.onTaskEnd(() => { S.busy = null; $('btn-cancel').hidden = true; renderPublishbar(); });
-$('btn-hide').onclick = () => { $('drawer').hidden = true; };
-$('btn-log').onclick = () => { $('drawer').hidden = !$('drawer').hidden; };
-$('btn-cancel').onclick = () => { if (S.busy !== 'publish' || confirm('Stop publishing? Whatever finished uploading stays; the next publish carries on from there.')) api.cancel(); };
-
+api.onTaskStart((kind) => { S.busy = kind; setRail(true); renderTicker(''); if (S.view === 'board') { renderHero(); renderDepartures(); } });
+api.onTaskEnd(() => { S.busy = null; setRail(true); renderTicker(); if (S.view === 'board') renderHero(); });
 api.onFocus(() => { if (S.check && Date.now() - S.lastCheck > 60000) runCheck({ quiet: true }); });
 
-function renderAll() { renderWhere(); renderBanner(); renderChecks(); renderFilter(); renderApps(); renderTabs(); S.tab === 'app' ? renderDetail() : renderHistory(); renderPublishbar(); }
+// ───────────────────────── rail and shell
+function setRail(on) {
+  document.querySelectorAll('#rail .nav[data-view]').forEach((b) => { b.disabled = !on; b.classList.toggle('on', on && b.dataset.view === S.view); });
+  $('navSync').disabled = !on || !!S.busy; $('navFolder').disabled = !on;
+}
+function updatePip() {
+  const p = $('pipBoard'), c = S.check;
+  const fail = c && !c.ok, n = c?.ready.length || 0;
+  p.className = `pip${fail || n ? ' on' : ''}${fail ? ' red' : ''}`;
+  p.textContent = fail ? '!' : n ? String(n) : '';
+}
+document.querySelectorAll('#rail .nav[data-view]').forEach((b) => b.addEventListener('click', () => { if (b.disabled) return; S.view = b.dataset.view; render(); }));
+$('navSync').onclick = () => { if (!S.busy) doSync(); };
+$('navFolder').onclick = () => api.openPath('');
+function render() {
+  if (!S.state?.root) return renderSetup();
+  setRail(true);
+  if (S.view === 'log') renderLog(); else renderBoard();
+  updatePip(); renderTicker();
+}
+setInterval(() => { if (S.view === 'board') tickClock(false); }, 15000);
 
 async function boot() {
   S.state = await api.state();
-  document.body.classList.toggle('mac', S.state.platform === 'darwin');
-  renderWhere();
-  if (!S.state.root) return showSetup();
-  $('setup').hidden = true; $('main').hidden = false; $('btn-sync').hidden = false; $('btn-check').hidden = false;
-  renderPublishbar();
-  runCheck();
+  hydrateIcons();
+  render();
+  if (S.state.root) runCheck();
 }
 boot();

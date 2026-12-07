@@ -1,7 +1,7 @@
 {
   "name": "slipway",
   "productName": "Slipway",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Publish Utility Suite updates from any Mac: checks first, so two Macs never clash",
   "main": "src/main.js",
   "author": "Bilal",

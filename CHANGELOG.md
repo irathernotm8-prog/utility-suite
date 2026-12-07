@@ -2,6 +2,7 @@
 
 What changed in each app, newest first. Lines with a note after the dash show up as "What's new" in Utility Hub.
 
+- 2026-12-07 22:23 — **Slipway 0.1.2** — New look: Concourse's amber departures board, with split-flap status, pre-flight checks, a gate for each app, a live ticker and a Log of every publish
 - 2026-12-07 22:08 — **Slipway 0.1.1** — New icon: a sleeker gold arrow lifting off the slipway
 - 2026-12-07 22:08 — **Atoll 0.2.3** — New icon: the island, expanded with a timer and music, inside a glowing reef ring
 - 2026-12-07 22:08 — **RO2 0.4.1** — New icon: the brackets and shapes without the sparkle
