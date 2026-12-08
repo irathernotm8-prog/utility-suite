@@ -336,8 +336,9 @@
         sumBtn, sortBtn, filterBtn, D.btn('copy', 'Find duplicate records (same ID, email, order number…)', () => D.dupes.open(this.sheet, this.sel.r2 > this.sel.r1 ? this.selRange() : null), { label: 'Duplicates' }), cfBtn, freezeBtn,
         menuBtn('rows', 'Rows & columns', () => this.structureItems()),
         h('div', { class: 'tb-spacer' }),
-        this.sheet.dataset ? D.btn('layers', 'This sheet combines several files - see the files or refresh', () => D.dataset.info(this.sheet), { label: `${new Set((this.sheet.dataset.files || []).map((f) => f.path)).size} files` }) : null,
-        this.sheet.dataset ? D.btn('refresh', 'Re-read the files now. Datum also picks up new and changed files on its own', () => D.dataset.refresh(this.sheet), { label: 'Refresh' }) : null,
+        this.sheet.feed ? D.btn(D.sources.KIND[this.sheet.feed.kind || 'files'].icon, `Where this sheet's rows come from: ${D.sources.label(this.sheet.feed)} · ${D.sources.schedText(this.sheet.feed)}`, () => D.sources.edit(this.sheet), { label: D.sources.label(this.sheet.feed) }) : null,
+        this.sheet.feed ? D.btn('refresh', `Refresh now (last ${D.sources.ago(D.sources.lastOk(this.sheet.feed))})`, () => D.sources.refresh(this.sheet), { label: 'Refresh' }) : null,
+        this.sheet.feed ? D.btn('history', 'Earlier versions of this data, and what changed', () => D.sources.history(this.sheet)) : null,
         (() => { const b = D.btn('send', 'Send the selected range to a slide, dashboard or document - it stays linked', () => D.links.sendTo(b, this.sheet.id, this.selRange(true)), { label: 'Send to', caret: true, cls: 'accent' }); return b; })(),
         D.btn('chart', 'Chart the selection on a dashboard', () => this.quickChart(), { label: 'Chart' }),
         (() => { const b = D.btn('sparkles', 'Build a dashboard from this table: headline numbers, written insights and charts, all filterable, exported to PDF', () => D.menu(b, [

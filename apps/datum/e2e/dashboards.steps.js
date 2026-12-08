@@ -1,0 +1,21 @@
+// Dashboards (2.0 regressions + 2.1 freshness/Present): Quick dashboard, insights, PDF pages, builder, convert, Ask Datum.
+const path = require('path');
+const W = (ms) => `await new Promise((r) => setTimeout(r, ${ms}));`;
+const until = (cond, ms = 8000) => `{ const t0 = Date.now(); while (!(${cond}) && Date.now() - t0 < ${ms}) await new Promise((r) => setTimeout(r, 100)); }`;
+const WEEK = `D.dataSheets().find((x) => x.wsName === '10-11-26')`;
+module.exports = {
+  async setup(ctx) { ctx.wk = path.join(ctx.OUT, 'Weekly Sign-ups.xlsx'); await require('./fixtures/make-weekly')(ctx.wk); },
+  steps: [
+    { name: 'import', js: `D.state.dirty = false; await D.io.newProject('blank'); await D.io.importPaths([__ctx.wk]); const s = ${WEEK}; D.app.activate(s.id, true); return D.dataSheets().length >= 5 ? D.dataSheets().length + ' data sheets' : 'FAIL ' + D.dataSheets().length`, wait: 800 },
+    { name: 'quick', js: `const d = D.board.fromQuick(${WEEK}, D.links.autoRange(${WEEK}), { title: 'Weekly sign-ups' }); ${W(2000)} const errs = [...document.querySelectorAll('.db-msg')].map((x) => x.textContent); return errs.length ? 'FAIL ' + errs.join('|') : d.widgets.map((w) => w.kind).join(',')`, wait: 800, shot: true },
+    { name: 'insights', js: `const l = [...document.querySelectorAll('.db-insights li')].map((x) => x.textContent); return l.length >= 3 && !/NaN|undefined|Infinity/.test(l.join()) ? l.join(' // ') : 'FAIL ' + l.join(' // ')` },
+    { name: 'kpis', js: `const k = [...document.querySelectorAll('.db-card.k-kpi')].map((x) => x.innerText.replace(/\\n/g, ' | ')); return k.length === 4 && !/NaN/.test(k.join()) ? k.join(' ## ') : 'FAIL ' + k.join(' ## ')` },
+    { name: 'pdfpages', js: `const d = D.active(); const pp = D.sheetTypes.dash.printPages(d); d.pdf = { size: 'fit', orient: 'landscape' }; const one = D.sheetTypes.dash.printPages(d); d.pdf = { size: 'letter', orient: 'portrait' }; const por = D.sheetTypes.dash.printPages(d); d.pdf = null; return pp.length >= 2 && one.length === 1 && pp[0].w === 1056 ? 'landscape ' + pp.length + ' | fit 1 | portrait ' + por.length : 'FAIL ' + pp.length + ' ' + one.length` },
+    { name: 'builder', js: `D.dash.open(${WEEK}, D.links.autoRange(${WEEK})); ${W(600)} [...document.querySelectorAll('.modal .btn')].find((b) => /Build dashboard/.test(b.textContent)).click(); ${W(2000)} const d = D.active(); return d.type === 'dash' && d.quick ? 'built ' + d.widgets.length : 'FAIL ' + d.type` },
+    { name: 'editsetup', js: `[...document.querySelectorAll('.sheet-toolbar .tb-btn')].find((b) => /Edit setup/.test(b.textContent)).click(); ${W(600)} const n = D.project().sheets.filter((s) => s.type === 'dash').length; [...document.querySelectorAll('.modal .btn')].find((b) => /Update/.test(b.textContent)).click(); ${W(1500)} return D.project().sheets.filter((s) => s.type === 'dash').length === n ? 'rebuilt in place' : 'FAIL new sheet'` },
+    { name: 'convert', js: `D.dash.build(${WEEK}, D.links.autoRange(${WEEK}), { layout: 'landscape', auto: true, title: 'Old report' }); ${W(1500)} const r = D.project().sheets.find((x) => x.type === 'report'); if (!r) return 'FAIL no report'; D.app.activate(r.id, true); ${W(600)} document.querySelector('.report-retired button').click(); ${W(1500)} return D.active().type === 'dash' && !D.project().sheets.some((x) => x.type === 'report') ? 'converted: ' + D.active().name : 'FAIL'` },
+    { name: 'ask-builtin', js: `D.app.activate(${WEEK}.id, true); D.ai.toggle(true); await D.ai.send('what stands out'); ${W(400)} const m = D.ai.state.msgs.slice(-1)[0]; return /NaN|Infinity|2\\d{3}\\.\\d%/.test(m.text) ? 'FAIL ' + m.text : m.text.replace(/\\n/g, ' ').slice(0, 300)`, shot: true },
+    { name: 'present', js: `D.ai.toggle(false); const d = D.project().sheets.find((x) => x.type === 'dash'); D.app.activate(d.id, true); ${W(400)} D.present.start(d); ${W(300)} [...document.querySelectorAll('.modal .btn')].find((b) => b.textContent === 'Start').click(); ${W(800)} const ok = document.body.classList.contains('presenting') && getComputedStyle(document.getElementById('topbar')).display === 'none'; return ok ? 'presenting' : 'FAIL'`, wait: 600, shot: true },
+    { name: 'present-stop', js: `D.present.stop(); ${W(300)} return document.body.classList.contains('presenting') ? 'FAIL' : 'stopped'` },
+  ]
+};

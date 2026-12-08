@@ -33,6 +33,19 @@ Columns are referred to by their exact names (get_dashboard lists them with role
 - **filter** (col: a group column), **daterange** (col: a date column), **sheetfilter** (dashboards over several tabs): controls the user clicks. They're left out of the PDF; the active filters are listed in the title band.
 - Layout: 12 columns, rows of 44px. Typical sizes: kpi 3×3, chart 6×7, table 12×8, insights 12×4, filter 4×4. Widgets never overlap; Datum pushes others down.
 
+## Sources: data that stays current
+- A Data Sheet can have a **source**: a folder of exports (new files picked up within seconds), chosen files, a web link (CSV, JSON, Excel, or a shared Google / OneDrive / SharePoint / Dropbox sheet), a REST API, or **Lumen** (the suite's ads app: daily spend, impressions, clicks and results per campaign). add_source, list_sources, refresh_sources.
+- Sources refresh on a schedule while Datum is open (every 15 min, hourly, daily at…, weekly on…, or when the project opens). A failed refresh keeps the last good rows.
+- mode "append" keeps every pull under a Pulled date, which turns a "current totals" API into a history you can chart.
+- Every change is kept as a dated CSV snapshot in the data library (~/Documents/Datum Library): source_history lists them and compares rows and totals then vs now.
+- Keys for APIs are saved by the user (Sources › Keys) and referenced as {{secret:Name}} in headers or query values. Never ask the user to paste a key into the chat.
+
+## Sharing and the rest of the suite
+- export_dashboard: html is the best way to share (one file, filters work in any browser, only the columns the dashboard uses). Also pdf (optional cover page), pptx, xlsx.
+- update_dashboard sets the look: theme light/dark/brand, cards raised/outline/flat, density cozy/compact. Cards take target (KPI), goal (chart line), fmt, note.
+- schedule_with_cadence: Cadence refreshes and exports on a schedule even when Datum is closed.
+- send_to_trace: a map of the project with live headline numbers, or a how-to guide for a dashboard.
+
 ## Good reports
 - Lead with what changed and what leads: 3-4 headline numbers, then written insights, then 2-6 charts, then one table. Not more.
 - Titles say what the chart shows ("Sign-ups by source"). Group small categories with top N. Over time → bar or line by @date; parts of a whole → doughnut with ≤6 slices; ranking → hbar sorted desc.

@@ -84,6 +84,8 @@ app.whenReady().then(() => {
     if (!abs.startsWith(ROOT)) return new Response('forbidden', { status: 403 });
     return net.fetch(pathToFileURL(abs).toString());
   });
+  // Sources (web links, APIs, Lumen) and the data library (lib/datahub.js)
+  try { require('./lib/datahub').setup(); } catch (e) { console.error('Sources failed to start', e); }
   // Claude / Codex plugin bridge and the in-app assistant (lib/agent.js)
   try { require('./lib/agent').setup({ getWin: () => win, showWindow, htmlToPng }); } catch (e) { console.error('AI bridge failed to start', e); }
   createWindow();
@@ -255,6 +257,8 @@ ipcMain.handle('dialog:pick-save-parent', async (_e, name) => {
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('dialog:save-file', async (_e, { defaultName, ext }) => {
+  // automated tests save without a dialog
+  if (process.env.DATUM_TEST_SAVE_DIR) return path.join(process.env.DATUM_TEST_SAVE_DIR, safeName(String(defaultName).replace(/\.[a-z0-9]+$/i, '')) + '.' + ext);
   const r = await dialog.showSaveDialog(win, {
     defaultPath: defaultName,
     filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
@@ -272,6 +276,10 @@ ipcMain.handle('dialog:pick-image', async () => {
 
 // Import a single file -> array of sheet payloads
 ipcMain.handle('file:import', async (_e, filePath) => formats.importFile(filePath));
+// sharing: a web page, a workbook of several tabs, a deck of page pictures (paths come from the save dialog)
+ipcMain.handle('export:text', async (_e, { filePath, text }) => { await writeAtomic(filePath, text, 'utf8'); return filePath; });
+ipcMain.handle('export:workbook', async (_e, { filePath, sheets }) => { await writeAtomic(filePath, await formats.writeWorkbook(sheets)); return filePath; });
+ipcMain.handle('export:image-deck', async (_e, { filePath, images, title }) => { await writeAtomic(filePath, await formats.writeImageDeck(images, title)); return filePath; });
 
 // Write a file without ever leaving a half-written one behind: write a hidden temp file next to it, then swap it in.
 async function writeAtomic(fp, data, enc) {

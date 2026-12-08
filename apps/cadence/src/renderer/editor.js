@@ -264,6 +264,7 @@ function stepSummary(s) {
     case 'web.browser': return `${host(w.url) || 'No start page yet'} · ${(w.actions || []).length} action${(w.actions || []).length === 1 ? '' : 's'}${w.profile && w.profile !== 'default' ? ' · ' + w.profile : ''}`;
     case 'web.download': case 'web.request': return host(w.url) || 'No link yet';
     case 'web.post': return w.text || '';
+    case 'app.datum': { const pr = String(w.project || 'No project chosen').split(/[\\/]/).filter(Boolean).pop(); const fm = String(w.formats || '').split(/[,\s]+/).filter(Boolean); return `${pr}${w.refresh === 'none' ? '' : ' · refresh'}${fm.length ? ' · ' + fm.join(', ').toUpperCase() : ''}${w.dashboard ? ' · ' + w.dashboard : ''}`; }
     case 'app.use': { const n = (w.actions || []).length; const app = String(w.app || 'No app chosen').split(/[\\/]/).pop().replace(/\.app$/, ''); return w.control === 'open' ? `Open ${app}` : `${app} · ${n} action${n === 1 ? '' : 's'}${w.control === 'keys' ? ' · keyboard' : ''}`; }
     case 'doc.template': { const n = (w.fills || []).length + (w.repeat || []).length; return `${String(w.template || 'No template yet').split(/[\\/]/).pop()} → ${w.path || '…'}${n ? ` · ${n} mapped` : ''}`; }
     case 'folder.make': return w.path || '';

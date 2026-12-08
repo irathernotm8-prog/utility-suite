@@ -121,6 +121,19 @@ const TEMPLATES = [
     },
   },
   {
+    id: 'datum-weekly', name: 'Datum dashboard every Monday', color: 'teal', icon: 'report',
+    blurb: 'Every Monday morning: refresh a Datum project’s data (folders, web links, APIs, Lumen), save its dashboards as an interactive web page and a PDF in a folder for the week, and tell you the headline numbers.',
+    flow: {
+      name: 'Datum dashboard', description: 'Refresh Datum and save the week’s dashboard.',
+      trigger: { type: 'schedule', every: 'week', days: [1], time: '07:45', catchUp: true },
+      steps: [
+        { id: 'folder', type: 'folder.make', name: 'Folder for this week', with: { path: '~/Documents/Datum Exports/{{week.label}}' } },
+        { id: 'datum', type: 'app.datum', name: 'Refresh and save the dashboard', with: { project: '~/Documents/Datum/My project', refresh: 'all', formats: 'html,pdf', to: '{{steps.folder.folder}}', fileName: '{{dashboard}} {{lastWeek.start}}', save: true, afterwards: 'leave', timeout: 600 } },
+        { id: 'done', type: 'logic.notify', name: 'Tell me', with: { title: 'Dashboard ready', body: '{{steps.datum.files | count}} files · {{steps.datum.table | count}} headline numbers', open: '{{steps.datum.file}}' } },
+      ],
+    },
+  },
+  {
     id: 'blank', name: 'Start from scratch', color: 'slate', icon: 'plus', blurb: 'An empty automation you run yourself. Add steps and a schedule when you’re ready.',
     flow: { name: 'New automation', trigger: { type: 'manual' }, steps: [] },
   },

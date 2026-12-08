@@ -61,13 +61,19 @@ function setup({ getWin, showWindow, htmlToPng }) {
         if (!data) return text((r.content && r.content[0] && r.content[0].text) || 'Datum is running in the background, so there is nothing on screen to capture. Use dashboard_data to read the numbers.');
         return { content: [...(r.content || []), { type: 'image', data, mimeType: 'image/png' }] };
       }
-      if (name === 'export_pdf') args = { ...args, __downloads: app.getPath('downloads') };
+      if (name === 'export_pdf' || name === 'export_dashboard') args = { ...args, __downloads: app.getPath('downloads') };
       if (name === 'save_project') args = { ...args, __documents: app.getPath('documents') };
       return await toWindow(name, args, client);
     } catch (e) { return { content: [{ type: 'text', text: 'Error: ' + (e.message || e) }], isError: true }; }
   }
 
   connectors.startBridge(handle, (st) => { const w = win(); if (w) w.webContents.send('agent:bridge', st); });
+  // the Utility Suite link: Cadence and Trace use the same tools; Datum asks them for things too
+  const suite = require('./suite');
+  try { suite.start(handle); } catch (e) { console.warn('suite link failed', e.message); }
+  const SUITE_APPS = ['Cadence', 'Trace'];
+  ipcMain.handle('suite:call', async (_e, appName, fn, args) => { if (!SUITE_APPS.includes(appName)) throw new Error('Unknown app'); return suite.call(appName, fn, args || []); });
+  ipcMain.handle('suite:status', (_e, appName) => (SUITE_APPS.includes(appName) ? suite.status(appName) : null));
   setTimeout(() => connectors.refreshInstalled(), 4000); // looks for the claude / codex commands, which can take a moment
   app.on('will-quit', () => connectors.stopBridge());
 

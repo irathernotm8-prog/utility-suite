@@ -639,6 +639,8 @@
         const c = e.target.closest('[data-act="captures"]'); if (!c) return; e.preventDefault(); c.classList.remove('drop');
         for (const f of Array.from(e.dataTransfer.files || []).filter((x) => x.type.startsWith('image/'))) { const m = await api.mediaFromBuffer(this.project.id, new Uint8Array(await f.arrayBuffer()), f.name); this.mediaAdded(m, { silent: true }); }
       });
+      // a project sent from another suite app (Datum): open it
+      api.onImported(async (r) => { await this.flush(); this.projects = await api.projects(); await this.openProject(r.id); T.toast(`Added “${r.name}”`, { kind: 'ok' }); });
       api.onMediaAdded(({ pid, media }) => { if (this.project && pid === this.project.id) this.mediaAdded(media, { silent: !document.hasFocus() }); });
       api.onBar((on) => { this.barOpen = on; this.renderSidebar(); if (this.current && this.current.setBar) this.current.setBar(on); });
       api.onError((msg) => T.toast(msg, { kind: 'error' }));

@@ -91,6 +91,11 @@ function boot() {
   // The plugin: Claude / Codex talk to Cadence through this bridge.
   const handle = makeHandlers(engine, { settings: () => settings, onActivity: (msg, flowId) => send('ai:activity', { msg, flowId, at: Date.now() }) });
   connectors.startBridge(handle, (st) => send('bridge:status', st));
+  // the Utility Suite link: Datum (and other suite apps) create and run automations with the same tools as Claude
+  try {
+    const link = require('./suitelink').serve('cadence', { version: app.getVersion(), calls: { run: (name, args) => handle(String(name), args || {}, 'Utility Suite'), show: () => { showWindow(); return true; } }, onError: (e) => console.warn('suite link', e.message) });
+    app.on('will-quit', () => link.close());
+  } catch (e) { console.warn('suite link failed', e.message); }
   connectors.refreshInstalled();
 
   // Catch up after sleep, and keep the computer from napping mid-run.

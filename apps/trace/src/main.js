@@ -13,6 +13,7 @@ if (process.env.TRACE_USER_DATA) app.setPath('userData', process.env.TRACE_USER_
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const isMac = process.platform === 'darwin';
+let suite = null;
 let win = null, store = null, capture = null, activeProject = null, quitting = false, wantQuit = false;
 function finishClose() { if (!win || win.isDestroyed()) return; quitting = true; if (wantQuit) app.quit(); else win.close(); }
 
@@ -156,6 +157,7 @@ function registerIpc() {
   h('reveal', (p) => shell.showItemInFolder(String(p)));
   h('openPath', (p) => shell.openPath(String(p)));
   h('library:open', () => shell.openPath(store.root));
+  h('datum:values', (reqs) => (suite ? suite.datumValues(reqs) : { online: false, values: [] }));
   ipcMain.on('trace:flushed', () => finishClose());
 }
 
@@ -241,6 +243,16 @@ app.whenReady().then(() => {
   registerIpc();
   buildMenu();
   createWindow();
+  // the Utility Suite link: projects sent from Datum, and Datum's live numbers on chart steps
+  try {
+    suite = require('./suite').start({ app, store, uid, toStorable, onImported: (r) => {
+      if (!win || win.isDestroyed()) createWindow();
+      const go = () => win.webContents.send('trace:imported', r);
+      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(go, 600)); else go();
+      if (win.isMinimized()) win.restore();
+      win.show(); win.focus(); if (isMac) app.focus({ steal: true });
+    } });
+  } catch (e) { console.warn('suite link failed', e.message); }
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().filter((w) => w.isVisible()).length && !win) createWindow(); else if (win) win.show(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

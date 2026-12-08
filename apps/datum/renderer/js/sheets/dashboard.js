@@ -174,7 +174,42 @@
     if (col.fmt) return col.fmt;
     return col.role === 'ratio' || (typeof v === 'number' && !Number.isInteger(v)) ? 'num' : 'int';
   };
-  E.fmt = (col, v) => (v == null || !isFinite(v) ? '-' : F().format(v, Math.abs(v) >= 1e6 && !(col && col.fmt === 'pct') ? 'compact' : E.fmtOf(col, v)));
+  E.fmt = (col, v, w) => {
+    if (v == null || !isFinite(v)) return '-';
+    // a widget can choose its own number format (w.fmt) and decimals (w.dec)
+    const own = w && w.fmt && w.fmt !== 'auto' ? w.fmt : null;
+    if (own) return F().format(v, own === 'money' ? (Math.abs(v) >= 1000 ? 'cur0' : 'cur') : own, w.dec != null && w.dec !== '' ? { dec: +w.dec } : undefined);
+    return F().format(v, Math.abs(v) >= 1e6 && !(col && col.fmt === 'pct') ? 'compact' : E.fmtOf(col, v));
+  };
+  // dashboard look: light (default), dark, or the project's brand colours
+  E.theme = (sheet) => ({ mode: 'light', cards: 'raised', density: 'cozy', ...(sheet.theme || {}) });
+  // one stylesheet for the screen, the PDF and the shared web page, scoped to the dashboard's root element
+  E.themeCss = (th, b, scope) => {
+    const S = (sel) => sel.split(',').map((x) => `${scope} ${x.trim()}`).join(',');
+    const out = [];
+    const tint = (hex, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return hex; const n = parseInt(m[1], 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
+    if (th.mode === 'dark') {
+      out.push(`${scope}{background:#0B1220 !important}`,
+        `${S('.db-card, .db-pcard')}{background:#121A2E;border-color:#22304F;color:#DCE6FA}`,
+        `${S('.db-card.bare, .db-pcard.bare')}{background:transparent;border-color:transparent}`,
+        `${S('.db-title, .db-ptitle')}{color:#B3BFD8}`, `${S('.db-kv')}{color:#FFFFFF}`, `${S('.db-sub, .db-delta span, .db-msg')}{color:#8A9BBD}`,
+        `${S('.db-table th')}{background:#162039;color:#93A3C4;border-color:#22304F}`, `${S('.db-table td')}{color:#DCE6FA;border-color:#1B2640}`, `${S('.db-table tr.total td')}{background:#162039;border-color:#2B3B60}`,
+        `${S('.db-insights, .db-text, .db-insights b')}{color:#DCE6FA}`, `${S('.sz-heading .db-text')}{color:#fff}`,
+        `${S('.db-opt, .db-dates')}{color:#DCE6FA}`, `${S('.db-date .input, .db-filter .input, .db-quick button, .db-all')}{background:#0E1628;color:#DCE6FA;border-color:#2B3B60}`,
+        `${S('.db-quick button.on, .db-opt.on .db-box')}{background:#2F6BFF;border-color:#2F6BFF;color:#fff}`, `${S('.db-opt:hover, .db-table tr.click:hover td')}{background:#1A2642}`,
+        `${S('.db-delta.up')}{color:#34D399}`, `${S('.db-delta.down')}{color:#F87171}`);
+    } else if (th.mode === 'brand') {
+      out.push(`${scope}{background:${tint(b.primary, 0.07)} !important}`, `${S('.db-title, .db-ptitle')}{color:${b.dark}}`, `${S('.db-card, .db-pcard')}{border-color:${tint(b.primary, 0.22)}}`, `${S('.db-table th')}{color:${b.dark}}`);
+    }
+    if (th.cards === 'flat') out.push(`${S('.db-card, .db-pcard')}{box-shadow:none !important;border-color:transparent !important}`);
+    if (th.cards === 'outline') out.push(`${S('.db-card, .db-pcard')}{box-shadow:none !important;background:transparent}`);
+    if (th.density === 'compact') out.push(`${S('.db-head')}{height:28px}`, `${S('.db-title, .db-ptitle')}{font-size:11.5px}`, `${S('.db-body')}{padding:0 10px 8px}`, `${S('.db-table td, .db-table th')}{padding:4px 6px}`);
+    out.push(`${S('.db-target')}{margin-top:8px;font-size:11px;color:#64748B}`, `${S('.db-tbar')}{height:6px;border-radius:3px;background:rgba(100,116,139,.18);overflow:hidden;margin-bottom:4px}`,
+      `${S('.db-tbar i')}{display:block;height:100%;border-radius:3px;background:#10B981}`, `${S('.db-target.close .db-tbar i')}{background:#F59E0B}`, `${S('.db-target.off .db-tbar i')}{background:#EF4444}`,
+      `${S('.db-kpi.t-met')}{border-left-color:#10B981 !important}`, `${S('.db-kpi.t-close')}{border-left-color:#F59E0B !important}`, `${S('.db-kpi.t-off')}{border-left-color:#EF4444 !important}`,
+      `${S('.db-note')}{flex:none;padding:0 12px 8px;font-size:11px;color:#64748B;line-height:1.35}`);
+    return out.join('\n');
+  };
 
   // ---- grouping
   const bucketOf = (span) => (span <= 45 * DAY ? 'day' : span <= 200 * DAY ? 'week' : span <= 1100 * DAY ? 'month' : span <= 2600 * DAY ? 'quarter' : 'year');
@@ -291,6 +326,9 @@
       valueFormat: data.pct ? 'pct' : counted ? 'int' : E.fmtOf(m, m && m.max), legend: data.series.length > 1 || round ? undefined : false };
     const cols = E.colorsOf(w);
     if (cols) e.colors = cols;
+    if (w.goal != null && w.goal !== '' && isFinite(+w.goal)) { e.goal = +w.goal; e.goalLabel = w.goalLabel || 'Target'; }
+    if (w.fmt && w.fmt !== 'auto') e.valueFormat = w.fmt === 'money' ? 'cur0' : w.fmt;
+    if (E._theme && E._theme.mode === 'dark') { e.dark = true; e.cardColor = '#121A2E'; }
     if (w.colorEach && !round && data.series.length === 1) e.colorEach = true;
     if (data.pct && w.split && w.chartType === 'stacked') e.max100 = true;
     return e;
@@ -464,6 +502,21 @@
     for (const it of sorted) { while (it.y > 0) { it.y--; if (list.some((o) => o !== it && overlap(o, it))) { it.y++; break; } } }
   }
 
+  // a KPI's target: how far along it is, coloured green when met, amber when close (within 10%), red otherwise
+  function targetBar(body, v, w, m, fmtv) {
+    if (w.target == null || w.target === '' || !isFinite(+w.target) || v == null) return;
+    const tg = +w.target;
+    const lower = w.lowerBetter != null ? w.lowerBetter : m && m.lowerBetter;
+    const ratio = tg ? v / tg : 0;
+    const met = lower ? v <= tg : v >= tg;
+    const close = !met && (lower ? v <= tg * 1.1 : v >= tg * 0.9);
+    const state = met ? 'met' : close ? 'close' : 'off';
+    body.classList.add('t-' + state);
+    body.append(h('div', { class: `db-target ${state}` },
+      h('div', { class: 'db-tbar' }, h('i', { style: { width: Math.max(2, Math.min(100, (lower ? (v ? tg / v : 1) : ratio) * 100)) + '%' } })),
+      h('span', null, `${met ? (lower ? 'Under' : 'Hit') : close ? 'Close to' : lower ? 'Over' : 'Short of'} the target of ${fmtv(tg)}${!lower && tg ? ` · ${Math.round(ratio * 100)}%` : ''}`)));
+  }
+
   // =================================================================== view
   class DashView {
     constructor(host, sheet) {
@@ -481,8 +534,11 @@
       this.ro = new ResizeObserver(() => { clearTimeout(this._rt); this._rt = setTimeout(() => this.render(), 120); });
       this.ro.observe(this.scroll);
       this.unsub = D.on('changed', () => { if (D.active() === sheet && !this._self) this.render(); });
+      // "Updated 3 min ago" stays true; the clock ticks once a minute
+      this.unsub2 = D.on('sources', () => this.buildToolbar());
+      this.tick = setInterval(() => { if (E.feeds(sheet).length) this.buildToolbar(); }, 60000);
     }
-    destroy() { this.ro.disconnect(); this.unsub && this.unsub(); this.charts().forEach((c) => c.destroy()); }
+    destroy() { this.ro.disconnect(); this.unsub && this.unsub(); this.unsub2 && this.unsub2(); clearInterval(this.tick); this.charts().forEach((c) => c.destroy()); }
     charts() { return [...this.gridEl.querySelectorAll('.db-chart')].map((x) => x._chart).filter(Boolean); }
     commit(data = false) { this._self = true; D.commit({ data }); this._self = false; }
     buildToolbar() {
@@ -499,7 +555,18 @@
         D.btn('report', 'Title band: the dashboard name, the period and filters shown, on screen and in the PDF', () => { const hd = (this.sheet.header ||= { show: false }); hd.show = !hd.show; this.commit(); this.buildToolbar(); this.render(); }, { label: 'Title', active: !!(this.sheet.header && this.sheet.header.show) }),
         D.btn('x', 'Clear every filter', () => { this.sheet.filters = { date: this.sheet.filters.date ? { ...this.sheet.filters.date, preset: 'all' } : null, vals: {} }; this.commit(); this.render(); }, { label: 'Clear filters' }),
         h('div', { class: 'tb-spacer' }),
-        D.btn('pdf', 'Export this dashboard as it looks now, filters included, as a PDF', () => this.exportPdf(), { label: 'PDF', cls: 'primary' }));
+        this.freshButton(),
+        D.btn('tv', 'Present: full screen, live, and optionally rotating through dashboards (for a TV or a meeting)', () => D.present.start(this.sheet), { label: 'Present' }),
+        D.btn('palette', 'Look: light, dark or brand colours, card style and spacing', () => D.share.look(this.sheet, () => { this.commit(); this.render(); })),
+        (() => { const b = D.btn('share', 'Share: an interactive web page, PDF, PowerPoint or Excel, or schedule it', () => D.share.menu(b, this.sheet), { label: 'Share', caret: true, cls: 'primary' }); return b; })());
+    }
+    // the sources behind this dashboard: when they last updated, and refreshing them all
+    freshButton() {
+      const feeds = E.feeds(this.sheet);
+      if (!feeds.length) return null;
+      const last = Math.min(...feeds.map((s) => D.sources.lastOk(s.feed) || 0));
+      const bad = feeds.filter((s) => s.feed.lastError);
+      return D.btn('refresh', `${feeds.map((s) => `${s.name}: ${D.sources.label(s.feed)}, ${D.sources.schedText(s.feed)}, updated ${D.sources.ago(D.sources.lastOk(s.feed))}${s.feed.lastError ? ' (last try failed: ' + s.feed.lastError + ')' : ''}`).join('\n')}\n\nClick to refresh now`, async () => { await D.sources.refreshAll(feeds); }, { label: bad.length ? 'Refresh failed' : `Updated ${D.sources.ago(last)}`, cls: bad.length ? 'warn' : '' });
     }
     addMenu() {
       const items = Object.entries(KINDS).filter(([, v]) => !v.hidden).map(([k, v]) => ({ label: v.label, icon: v.icon, onClick: () => this.addWidget(k) }));
@@ -521,9 +588,10 @@
       const body = h('div', { class: 'stack' },
         h('p', { class: 'muted small' }, 'The PDF shows the dashboard as it looks now: the active filters are listed in the title band, filter controls are left out, and widgets never split across pages.'),
         h('div', { class: 'row2' },
-          h('div', { class: 'field' }, h('label', null, 'Page'), sel([['letter', 'Letter'], ['a4', 'A4'], ['legal', 'Legal'], ['tabloid', 'Tabloid / Ledger'], ['a3', 'A3'], ['fit', 'One long page (fits everything)']], o.size, (v) => { o.size = v; })),
-          h('div', { class: 'field' }, h('label', null, 'Orientation'), sel([['landscape', 'Landscape'], ['portrait', 'Portrait']], o.orient, (v) => { o.orient = v; }))));
-      D.modal({ title: 'Export PDF', width: 460, body, actions: [{ label: 'Cancel' }, { label: 'Export PDF', primary: true, onClick: () => { s.pdf = { size: o.size, orient: o.orient }; this.commit(); D.io.exportSheet(s, 'pdf'); } }] });
+          h('div', { class: 'field' }, h('label', null, 'Page'), sel([['letter', 'Letter'], ['a4', 'A4'], ['legal', 'Legal'], ['tabloid', 'Tabloid / Ledger'], ['a3', 'A3'], ['slides', 'Slides (16:9)'], ['fit', 'One long page (fits everything)']], o.size, (v) => { o.size = v; })),
+          h('div', { class: 'field' }, h('label', null, 'Orientation'), sel([['landscape', 'Landscape'], ['portrait', 'Portrait']], o.orient, (v) => { o.orient = v; }))),
+        (() => { const c = h('input', { type: 'checkbox' }); c.checked = !!o.cover; c.addEventListener('change', () => { o.cover = c.checked; }); return h('label', { class: 'chk' }, c, h('span', null, 'Start with a cover page (title, headline numbers and what stands out)')); })());
+      D.modal({ title: 'Export PDF', width: 460, body, actions: [{ label: 'Cancel' }, { label: 'Export PDF', primary: true, onClick: () => { s.pdf = { size: o.size, orient: o.size === 'slides' ? 'landscape' : o.orient, cover: !!o.cover }; this.commit(); D.io.exportSheet(s, 'pdf'); } }] });
     }
     // repeated records (same ID in two weeks' exports, say): count each once, or every row
     dupButton() {
@@ -544,7 +612,7 @@
       const list = D.dataSheets().filter((s) => !s.calcOf && !s.hidden);
       const sel = new Set(this.sheet.sources);
       const boxes = new Map();
-      const item = (s, short) => { const c = h('input', { type: 'checkbox' }); c.checked = sel.has(s.id); boxes.set(s.id, c); c.addEventListener('change', () => { if (c.checked) sel.add(s.id); else sel.delete(s.id); }); return h('label', { class: 'chk db-src' }, c, h('span', { html: D.icon(s.dataset ? 'layers' : 'data', 14) }), h('span', null, short ? s.wsName : s.name), s.dataset ? h('em', { class: 'muted small' }, ` data set · ${new Set((s.dataset.files || []).map((f) => f.path)).size} files`) : null); };
+      const item = (s, short) => { const c = h('input', { type: 'checkbox' }); c.checked = sel.has(s.id); boxes.set(s.id, c); c.addEventListener('change', () => { if (c.checked) sel.add(s.id); else sel.delete(s.id); }); return h('label', { class: 'chk db-src' }, c, h('span', { html: D.icon(s.feed ? D.sources.KIND[s.feed.kind || 'files'].icon : 'data', 14) }), h('span', null, short ? s.wsName : s.name), s.feed ? h('em', { class: 'muted small' }, ` ${D.sources.label(s.feed)}`) : null); };
       // tabs from one workbook are grouped, with a switch to take them all
       const groups = []; const seen = new Map();
       for (const s of list) { const b = bookOf(s); if (b && list.filter((x) => bookOf(x) === b).length > 1) { if (!seen.has(b)) { const g = { book: b, items: [] }; seen.set(b, g); groups.push(g); } seen.get(b).items.push(s); } else groups.push({ items: [s] }); }
@@ -606,6 +674,12 @@
       const t = E.table(s);
       const M = this.metrics();
       this.M = M;
+      // the look: light / dark / brand, card style, density
+      const th = E.theme(s); E._theme = th;
+      this.scroll.classList.add('db-themed');
+      let st = document.getElementById('db-theme-css');
+      if (!st) { st = h('style', { id: 'db-theme-css' }); document.head.append(st); }
+      st.textContent = E.themeCss(th, D.brand(), '.db-themed');
       if (s.header && s.header.show) { this.headEl = this.headerBand(t, M.W); this.scroll.insertBefore(this.headEl, this.gridEl); }
       const height = Math.max(...s.widgets.map((w) => M.px(w).top + M.px(w).height)) + 40;
       this.gridEl.style.width = M.W + 'px'; this.gridEl.style.height = height + 'px';
@@ -617,7 +691,7 @@
     // the title band: name, period and filters (also the top of the PDF)
     headerBand(t, W) {
       const s = this.sheet, b = D.brand();
-      const title = h('div', { class: 'db-hb-title', contenteditable: 'true', spellcheck: 'false' }, s.header.title || s.name);
+      const title = h('div', { class: 'db-hb-title', contenteditable: D.readOnly ? 'false' : 'true', spellcheck: 'false' }, s.header.title || s.name);
       title.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
       title.addEventListener('blur', () => { const v = title.innerText.trim(); if (v && v !== (s.header.title || s.name)) { s.header.title = v; this.commit(); } });
       return h('div', { class: 'db-hb', style: { width: W + 'px', background: b.dark, borderBottomColor: b.primary } }, title, h('div', { class: 'db-hb-sub' }, E.subtitle(s, t)));
@@ -648,8 +722,10 @@
       const p = M.px(w);
       const bare = w.kind === 'image' || (w.kind === 'element' && w.el && (w.el.type === 'image' || w.el.type === 'text')) || (w.kind === 'text' && w.size === 'heading');
       const el = h('div', { class: `db-card k-${w.kind}${bare ? ' bare' : ''}${w.kind === 'text' && w.size ? ' sz-' + w.size : ''}`, dataset: { id: w.id }, style: { left: p.left + 'px', top: p.top + 'px', width: p.width + 'px', height: p.height + 'px' } });
-      const head = h('div', { class: 'db-head', title: 'Drag to move' }, h('span', { class: 'db-title' }, bare ? '' : titleFor(w, t)),
-        h('button', { class: 'db-more', title: 'Widget options', html: D.icon('more', 14), onclick: (e) => { e.stopPropagation(); D.menu(e.currentTarget, [
+      // read-only (a shared web page, or presenting): filters work, nothing moves or edits
+      const ro = D.readOnly || document.body.classList.contains('presenting');
+      const head = h('div', { class: 'db-head', title: ro ? '' : 'Drag to move' }, h('span', { class: 'db-title' }, bare ? '' : titleFor(w, t)),
+        ro ? null : h('button', { class: 'db-more', title: 'Widget options', html: D.icon('more', 14), onclick: (e) => { e.stopPropagation(); D.menu(e.currentTarget, [
           { label: 'Edit…', icon: 'edit', onClick: () => this.edit(w) },
           w.kind === 'element' && w.el && w.el.link ? { label: 'Change the range…', icon: 'link', onClick: async () => { const r = await D.links.insertDialog({ kind: w.el.type === 'table' ? 'table' : w.el.type === 'kpi' ? 'kpi' : 'chart', link: w.el.link, title: 'Change the range' }); if (!r) return; w.el = { ...E.elementFromSpec(r), id: w.el.id }; this.commit(); this.render(); } } : null,
           { label: 'Duplicate', icon: 'copy', onClick: () => { const c = { ...D.clone(w), id: uid(), y: w.y + w.h }; this.sheet.widgets.push(c); settle(this.sheet.widgets, c); this.commit(); this.render(); } },
@@ -657,10 +733,14 @@
           { label: 'Remove', icon: 'trash', danger: true, onClick: () => { this.sheet.widgets = this.sheet.widgets.filter((x) => x !== w); this.commit(); this.render(); } }
         ]); } }));
       const body = h('div', { class: 'db-body' });
-      el.append(head, body, h('div', { class: 'db-resize', title: 'Drag to resize' }));
-      head.addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest('button')) this.drag(e, w, el, 'move'); });
-      el.lastChild.addEventListener('mousedown', (e) => { if (e.button === 0) this.drag(e, w, el, 'size'); });
-      head.addEventListener('dblclick', () => this.edit(w));
+      el.append(head, body);
+      if (w.note) el.append(h('div', { class: 'db-note' }, w.note));
+      if (!ro) {
+        el.append(h('div', { class: 'db-resize', title: 'Drag to resize' }));
+        head.addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest('button')) this.drag(e, w, el, 'move'); });
+        el.lastChild.addEventListener('mousedown', (e) => { if (e.button === 0) this.drag(e, w, el, 'size'); });
+        head.addEventListener('dblclick', () => this.edit(w));
+      }
       try { this.fill(body, w, t, p); } catch (err) { console.error(err); body.append(h('div', { class: 'db-msg' }, 'This widget could not be drawn: ' + err.message)); }
       return el;
     }
@@ -773,7 +853,7 @@
         const tot = E.agg(rows, m, how);
         const share = tot && (!m || m.role !== 'ratio') ? gs[0].v / tot : null;
         body.append(h('div', { class: 'db-kv', style: { fontSize: Math.max(16, Math.min(34, innerH * 0.34, (innerW / Math.max(4, String(gs[0].label).length)) * 1.6)) + 'px' } }, gs[0].label));
-        body.append(h('div', { class: 'db-sub' }, `${how === 'count' || how === 'distinct' || !m ? (gs[0].v ?? 0).toLocaleString() : E.fmt(m, gs[0].v)}${share != null ? ` · ${F().format(share, 'pct')} of the total` : ''} · ${gs.length} ${gs.length === 1 ? label(t.byName[w.leader]).toLowerCase() : plural(label(t.byName[w.leader]).toLowerCase())}`));
+        body.append(h('div', { class: 'db-sub' }, `${how === 'count' || how === 'distinct' || !m ? (gs[0].v ?? 0).toLocaleString() : E.fmt(m, gs[0].v, w)}${share != null ? ` · ${F().format(share, 'pct')} of the total` : ''} · ${gs.length} ${gs.length === 1 ? label(t.byName[w.leader]).toLowerCase() : plural(label(t.byName[w.leader]).toLowerCase())}`));
         return;
       }
       if (w.kind === 'kpi' && w.span === 'latest' && E.latest) {
@@ -782,13 +862,14 @@
         body.classList.add('db-kpi');
         if (!L) return body.append(h('div', { class: 'db-sub' }, 'Needs a date column'));
         const v = E.agg(L.cur, m, how), pv = L.prev ? E.agg(L.prev, m, how) : null;
-        const fmtv = (x) => (how === 'count' || how === 'distinct' || !m ? (x ?? 0).toLocaleString() : E.fmt(m, x));
+        const fmtv = (x) => (how === 'count' || how === 'distinct' || !m ? (x ?? 0).toLocaleString() : E.fmt(m, x, w));
         body.append(h('div', { class: 'db-kv', style: { fontSize: Math.max(18, Math.min(44, innerH * 0.42, innerW / 6)) + 'px' } }, fmtv(v)));
         if (pv != null && v != null && pv !== 0) {
           const g = (v - pv) / Math.abs(pv);
           const lower = w.lowerBetter != null ? w.lowerBetter : m && m.lowerBetter;
           body.append(h('div', { class: `db-delta ${(lower ? g <= 0 : g >= 0) ? 'up' : 'down'}` }, `${g >= 0 ? '▲' : '▼'} ${Math.abs(g * 100).toFixed(1)}%`, h('span', null, ` ${L.label} vs ${L.prevLabel} (${fmtv(pv)})`)));
         } else body.append(h('div', { class: 'db-sub' }, L.label));
+        targetBar(body, v, w, m, fmtv);
         return;
       }
       if (w.kind === 'kpi') {
@@ -796,7 +877,7 @@
         const how = w.how || 'auto';
         const v = E.agg(rows, m, how);
         body.classList.add('db-kpi');
-        body.append(h('div', { class: 'db-kv', style: { fontSize: Math.max(18, Math.min(44, innerH * 0.42, innerW / 6)) + 'px' } }, how === 'count' || how === 'distinct' ? (v ?? 0).toLocaleString() : E.fmt(m, v)));
+        body.append(h('div', { class: 'db-kv', style: { fontSize: Math.max(18, Math.min(44, innerH * 0.42, innerW / 6)) + 'px' } }, how === 'count' || how === 'distinct' ? (v ?? 0).toLocaleString() : E.fmt(m, v, w)));
         const prev = w.compare !== false ? E.previousRange(s, t) : null;
         if (prev) {
           const pv = E.agg(E.where(E.rows(s, t, { range: prev }), w), m, how);
@@ -804,9 +885,10 @@
             const g = (v - pv) / Math.abs(pv);
             const lower = w.lowerBetter != null ? w.lowerBetter : m && m.lowerBetter;
             const good = lower ? g <= 0 : g >= 0;
-            body.append(h('div', { class: `db-delta ${good ? 'up' : 'down'}` }, `${g >= 0 ? '▲' : '▼'} ${Math.abs(g * 100).toFixed(1)}%`, h('span', null, ` vs previous ${Math.round((prev.to - prev.from) / DAY) + 1} days (${how === 'count' || how === 'distinct' ? pv.toLocaleString() : E.fmt(m, pv)})`)));
+            body.append(h('div', { class: `db-delta ${good ? 'up' : 'down'}` }, `${g >= 0 ? '▲' : '▼'} ${Math.abs(g * 100).toFixed(1)}%`, h('span', null, ` vs previous ${Math.round((prev.to - prev.from) / DAY) + 1} days (${how === 'count' || how === 'distinct' ? pv.toLocaleString() : E.fmt(m, pv, w)})`)));
           } else body.append(h('div', { class: 'db-sub' }, `No data in the previous ${Math.round((prev.to - prev.from) / DAY) + 1} days to compare with`));
-        } else body.append(h('div', { class: 'db-sub' }, `${rows.length.toLocaleString()} rows${how === 'auto' && m && m.derived ? ` · ${m.derived.a} ÷ ${m.derived.b}` : ''}`));
+        } else if (!(w.target != null && w.target !== '')) body.append(h('div', { class: 'db-sub' }, `${rows.length.toLocaleString()} rows${how === 'auto' && m && m.derived ? ` · ${m.derived.a} ÷ ${m.derived.b}` : ''}`));
+        targetBar(body, v, w, m, (x) => (how === 'count' || how === 'distinct' ? (x ?? 0).toLocaleString() : E.fmt(m, x, w)));
         return;
       }
       if (w.kind === 'chart') {
@@ -1075,6 +1157,16 @@
           if (o.el.type === 'kpi') box.append(field('Label', (() => { const x = h('input', { class: 'input', value: o.el.label || '' }); x.addEventListener('input', () => { o.el.label = x.value; }); return x; })()));
           box.append(h('p', { class: 'muted small' }, `Linked to ${o.el.link ? `${(D.sheet(o.el.link.sheetId) || {}).name || 'a missing sheet'} ${o.el.link.range}` : o.el.expr || 'fixed values'}. Dashboard filters don't apply to it.`));
         }
+        // presentation: number format, a target (KPI) or goal line (chart), and a note under the card
+        if (['kpi', 'chart', 'table'].includes(o.kind)) {
+          const num = (key, ph) => { const x = h('input', { class: 'input', type: 'number', step: 'any', value: o[key] ?? '', placeholder: ph }); x.addEventListener('input', () => { if (x.value === '') delete o[key]; else o[key] = +x.value; }); return x; };
+          box.append(h('div', { class: 'row2' },
+            field('Number format', sel([['auto', 'Automatic'], ['int', 'Whole number'], ['num', 'Number (2 decimals)'], ['money', 'Money'], ['pct', 'Percent'], ['compact', 'Short (1.2K, 3.4M)']], o.fmt || 'auto', (v) => { if (v === 'auto') delete o.fmt; else o.fmt = v; })),
+            field('Decimals', sel([['', 'Automatic'], [0, '0'], [1, '1'], [2, '2'], [3, '3']], o.dec ?? '', (v) => { if (v === '') delete o.dec; else o.dec = +v; }))));
+          if (o.kind === 'kpi') box.append(h('div', { class: 'row2' }, field('Target', num('target', 'None')), field('Lower is better', sel([['', 'Automatic'], ['no', 'No - higher is better'], ['yes', 'Yes (cost, churn…)']], o.lowerBetter == null ? '' : o.lowerBetter ? 'yes' : 'no', (v) => { if (v === '') delete o.lowerBetter; else o.lowerBetter = v === 'yes'; }))));
+          if (o.kind === 'chart' && !['doughnut', 'pie', 'scatter'].includes(o.chartType)) box.append(h('div', { class: 'row2' }, field('Goal line', num('goal', 'None')), field('Goal label', (() => { const x = h('input', { class: 'input', value: o.goalLabel || '', placeholder: 'Target' }); x.addEventListener('input', () => { o.goalLabel = x.value || undefined; }); return x; })())));
+          box.append(field('Note under the card', (() => { const x = h('input', { class: 'input', value: o.note || '', placeholder: 'e.g. Excludes test accounts' }); x.addEventListener('input', () => { o.note = x.value || undefined; }); return x; })()));
+        }
       };
       draw();
       D.modal({ title: `${(KINDS[w.kind] || { label: 'Widget' }).label.replace(/…$/, '')} widget`, width: 600, body: box, actions: [{ label: 'Cancel' }, { label: 'Apply', primary: true, onClick: () => { Object.keys(w).forEach((k) => { if (!(k in o)) delete w[k]; }); Object.assign(w, o); this.commit(); this.render(); } }] });
@@ -1084,7 +1176,8 @@
   // =================================================================== PDF
   // Pages at a real paper size (or one long page). Widgets are drawn exactly as on screen (same code), filter
   // controls are left out (the filters are listed in the title band), and no widget is ever split across pages.
-  const PAPER = { letter: [8.5, 11], legal: [8.5, 14], tabloid: [11, 17], a4: [8.27, 11.69], a3: [11.69, 16.54] };
+  const PAPER = { letter: [8.5, 11], legal: [8.5, 14], tabloid: [11, 17], a4: [8.27, 11.69], a3: [11.69, 16.54], slides: [7.5, 13.333] };
+  E.PAPER = PAPER;
   function printPages(sheet) {
     const hasData = (sheet.sources || []).some((id) => D.sheet(id));
     const t = hasData ? E.table(sheet) : { cols: [], metrics: [], dateCols: [], periodCols: [], groupCols: [], sheetCols: [], byName: {}, rows: [] };
@@ -1124,7 +1217,9 @@
       .db-text{font-size:13px;line-height:1.5;color:#334155;white-space:pre-wrap;height:100%;overflow:hidden}.db-text ul{margin:0;padding-left:18px}
       .sz-heading .db-text{font-size:24px;font-weight:700;color:#0B1530;line-height:1.2}.sz-subheading .db-text{font-size:16px;font-weight:600;color:#1E293B}.sz-small .db-text{font-size:11px;color:#64748B}
       .db-insights{margin:0;padding-left:18px;color:#1F2937;line-height:1.45}.db-insights li{margin:0 0 6px}.db-insights b{color:#0B1530}
-      .db-msg{color:#94A3B8;font-size:12px;padding:12px 0}.el{position:absolute}</style>`;
+      .db-msg{color:#94A3B8;font-size:12px;padding:12px 0}.el{position:absolute}
+      ${E.themeCss(E.theme(sheet), b, '.pg')}</style>`;
+    const prevTheme = E._theme; E._theme = E.theme(sheet);
     const V = Object.create(DashView.prototype); V.sheet = sheet; V.static = true;
     const cardHtml = (w, top) => {
       const p = px(w); p.top = top;
@@ -1132,7 +1227,8 @@
       const body = h('div', { class: 'db-body' });
       try { V.fill(body, w, t, p); } catch (err) { body.append(h('div', { class: 'db-msg' }, 'Could not draw: ' + err.message)); }
       const tl = bare ? '' : `<div class="db-ptitle">${D.esc(titleFor(w, t))}</div>`;
-      return `<div class="db-pcard ${bare ? 'bare' : ''} ${w.kind === 'text' && w.size ? 'sz-' + w.size : ''}" style="left:${p.left}px;top:${top}px;width:${p.width}px;height:${p.height}px">${tl}${body.outerHTML}</div>`;
+      const note = w.note ? `<div class="db-note">${D.esc(w.note)}</div>` : '';
+      return `<div class="db-pcard ${bare ? 'bare' : ''} ${w.kind === 'text' && w.size ? 'sz-' + w.size : ''}" style="left:${p.left}px;top:${top}px;width:${p.width}px;height:${p.height}px">${tl}${body.outerHTML}${note}</div>`;
     };
     const head = `<div style="position:absolute;left:0;top:0;width:${PW}px;height:${HEAD - 18}px;background:${b.dark}"></div><div style="position:absolute;left:0;top:${HEAD - 18}px;width:${PW}px;height:4px;background:${b.primary}"></div>
       ${b.logo ? `<img src="${b.logo}" style="position:absolute;right:${MARGIN}px;top:16px;height:40px;max-width:160px;object-fit:contain">` : ''}
@@ -1143,6 +1239,7 @@
       let html = head, maxY = 0;
       for (const w of printed) { const p = px(w); const top = HEAD + p.top; maxY = Math.max(maxY, top + p.height); html += cardHtml(w, top); }
       const H = Math.max(600, maxY + MARGIN);
+      E._theme = prevTheme;
       return [{ w: PW, h: H, html: `<div class="pg" style="width:${PW}px;height:${H}px">${css}${html}</div>` }];
     }
     // paginate by bands; a band taller than a page is drawn smaller to fit
@@ -1167,7 +1264,26 @@
         y += bandH + GAP;
       }
     }
-    return pages.map((pg, i) => ({ w: PW, h: PH, html: `<div class="pg" style="width:${PW}px;height:${PH}px">${css}${pg.html}<div style="position:absolute;left:${MARGIN}px;right:${MARGIN}px;bottom:8px;font:400 9.5px 'Inter Variable',sans-serif;color:#94A3B8;display:flex;justify-content:space-between"><span>${D.esc(title)}</span><span>${i + 1} / ${pages.length}</span></div></div>` }));
+    // a cover page: the title, the period and filters, the date, the logo, and what stands out
+    if (o.cover) {
+      const ins = (sheet.widgets || []).find((w) => w.kind === 'insights');
+      let lines = [];
+      if (ins && hasData) { try { lines = E.insightLines(sheet, t, E.where(E.rows(sheet, t), ins), ins).slice(0, ins.max || 6); } catch { lines = []; } }
+      const kpis = hasData ? (sheet.widgets || []).filter((w) => w.kind === 'kpi').slice(0, 4) : [];
+      const kh = kpis.map((w) => { const body = h('div', { class: 'db-body' }); try { V.fill(body, w, t, { width: 220, height: 120 }); } catch { return ''; } const kv = body.querySelector('.db-kv'); return kv ? `<div style="flex:1;min-width:0;padding:14px 16px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)"><div style="font:600 11px 'Inter Variable',sans-serif;color:#AFC3E8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${D.esc(titleFor(w, t))}</div><div style="font:700 30px 'Inter Variable',sans-serif;color:#fff;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${D.esc(kv.textContent)}</div></div>` : ''; }).join('');
+      const cover = `<div style="position:absolute;inset:0;background:${b.dark}"></div><div style="position:absolute;left:0;right:0;bottom:0;height:8px;background:${b.primary}"></div>
+        ${b.logo ? `<img src="${b.logo}" style="position:absolute;left:${MARGIN * 2}px;top:${MARGIN * 2}px;height:56px;max-width:220px;object-fit:contain">` : ''}
+        <div style="position:absolute;left:${MARGIN * 2}px;right:${MARGIN * 2}px;top:${Math.round(PH * 0.26)}px">
+          <div style="font:700 ${PW > 1000 ? 44 : 36}px 'Inter Variable',sans-serif;color:#fff;letter-spacing:-.02em;line-height:1.1">${D.esc(title)}</div>
+          <div style="font:400 15px 'Inter Variable',sans-serif;color:#AFC3E8;margin-top:12px">${D.esc(filt)}</div>
+          ${kh ? `<div style="display:flex;gap:12px;margin-top:36px">${kh}</div>` : ''}
+          ${lines.length ? `<ul style="margin:28px 0 0;padding-left:20px;color:#DCE6FA;font:400 14px/1.55 'Inter Variable',sans-serif">${lines.map((l) => `<li style="margin-bottom:6px">${l.replace(/<span class="(up|down)">/g, (m0, c) => `<span style="color:${c === 'up' ? '#34D399' : '#F87171'}">`)}</li>`).join('')}</ul>` : ''}
+        </div>`;
+      pages.unshift({ html: cover, cover: true });
+    }
+    E._theme = prevTheme;
+    const n = pages.length;
+    return pages.map((pg, i) => ({ w: PW, h: PH, html: `<div class="pg" style="width:${PW}px;height:${PH}px">${css}${pg.html}${pg.cover ? '' : `<div style="position:absolute;left:${MARGIN}px;right:${MARGIN}px;bottom:8px;font:400 9.5px 'Inter Variable',sans-serif;color:#94A3B8;display:flex;justify-content:space-between"><span>${D.esc(title)}</span><span>${i + 1} / ${n}</span></div>`}</div>` }));
   }
 
   D.sheetTypes.dash = {

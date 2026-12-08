@@ -189,6 +189,38 @@ t('extension, glob and keyword rules', () => {
   assert.strictEqual(R.match('invoice.pdf', plan).length, 2);
 });
 
+t('suite link: a project sent from Datum becomes a new Trace project (charts, live steps, guides with pictures)', () => {
+  const { buildProject } = require('../src/suite');
+  const { uid } = require('../src/store');
+  const st = new Store(path.join(tmp, 'suite-lib'));
+  const pic = 'data:image/png;base64,' + png(4, 3).toString('base64');
+  const r = buildProject(st, {
+    name: 'Weekly sign-ups', color: 'blue',
+    charts: [{ title: 'How it fits together', orientation: 'horizontal', nodes: [
+      { key: 'a', type: 'start', title: 'Web link · example.com', sub: 'Every hour' },
+      { key: 'b', type: 'file', title: 'Orders', sub: '57 rows', note: '<p>Columns: id, market</p>' },
+      { key: 'c', type: 'end', title: 'Weekly Dashboard', color: 'blue' },
+      { key: 'k', type: 'note', title: 'Sign-ups', sub: '244', live: { app: 'datum', project: '/p', dashboard: 'Weekly Dashboard', widget: 'w1', extra: 'x' } },
+      { key: 'z', type: 'bogus', title: 'Odd' }],
+      edges: [{ from: 'a', to: 'b', label: 'pulls' }, { from: 'b', to: 'c' }, { from: 'c', to: 'k' }, { from: 'c', to: 'missing' }, { from: 'z', to: 'z' }] }],
+    guides: [{ title: 'How to read it', intro: '<p>Hi</p>', steps: [{ title: 'Page 1', html: '<ul><li>x</li></ul>', image: pic }, { title: 'Sharing', html: '<p>Share</p>', image: null }, { title: 'Bad picture', image: 'data:text/html;base64,PGI+' }] }],
+  }, { uid, toStorable: (b) => b });
+  const { project, media } = st.load(r.id);
+  assert.strictEqual(project.name, 'Weekly sign-ups');
+  const chart = project.items.find((i) => i.type === 'chart');
+  assert.strictEqual(chart.orientation, 'horizontal');
+  assert.strictEqual(chart.nodes.length, 5); assert.strictEqual(chart.edges.length, 3, 'edges to missing or self are dropped');
+  assert.strictEqual(chart.nodes.find((n) => n.title === 'Odd').type, 'step', 'unknown types become steps');
+  const live = chart.nodes.find((n) => n.live);
+  assert.deepStrictEqual(live.live, { app: 'datum', project: '/p', dashboard: 'Weekly Dashboard', widget: 'w1' });
+  const guide = project.items.find((i) => i.type === 'guide');
+  assert.strictEqual(guide.steps.length, 3);
+  assert.ok(guide.steps[0].media && media.some((m) => m.id === guide.steps[0].media), 'the picture is stored as media');
+  assert.strictEqual(guide.steps[1].media, null); assert.strictEqual(guide.steps[2].media, null, 'only real images are stored');
+  assert.strictEqual(project.lastView.id, chart.id);
+  assert.throws(() => buildProject(st, null, { uid, toStorable: (b) => b }));
+});
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

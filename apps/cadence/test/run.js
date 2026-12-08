@@ -455,6 +455,57 @@ async function check(name, fn) { try { await fn(); passed++; console.log('  ✓ 
     assert.strictEqual(parseCombo('enter').key, 'enter');
   });
 
+  await check('Datum step: open the project, refresh, add rows, export, read the numbers, over the suite link', async () => {
+    // a stand-in Datum on the suite link, answering the tools the step uses
+    process.env.SUITELINK_DIR = path.join(ROOT, 'link');
+    const calls = [];
+    const proj = path.join(HOME, 'Documents', 'Datum', 'Signups'); fs.mkdirSync(proj, { recursive: true });
+    let open = { name: 'Other', folder: '/elsewhere', unsavedChanges: false };
+    const ok = (v) => ({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v) }] });
+    const fake = require('../src/suitelink').serve('datum', { version: '2.1.0', calls: { run: async (name, args) => {
+      calls.push([name, args]);
+      if (name === 'project_context') return ok({ project: open, sheets: [{ name: 'Orders', type: 'data' }, { name: 'Weekly', type: 'dashboard' }] });
+      if (name === 'open_project') { open = { name: 'Signups', folder: args.path, unsavedChanges: false }; return ok({}); }
+      if (name === 'refresh_sources') return ok({ refreshed: [{ sheet: 'Orders', kind: 'api', label: 'API · x', rows: 57, lastRefresh: '2026-12-07T10:00:00Z', lastError: null }] });
+      if (name === 'append_rows') return ok(`Added ${args.rows.length} rows to “${args.sheet}”`);
+      if (name === 'export_dashboard') { fs.writeFileSync(args.path, args.format); return ok({ saved: args.path, format: args.format }); }
+      if (name === 'dashboard_data') return ok({ widgets: [{ title: 'Sign-ups', shows: '244 | ▲ 12.0% vs previous 7 days' }, { title: 'Top source', shows: 'D2D | 150 · 61.5% of the total' }, { title: 'Sign-ups over time', chart: 'bar' }] });
+      if (name === 'save_project') return ok('Saved');
+      return { content: [{ type: 'text', text: 'Unknown ' + name }], isError: true };
+    } } });
+    try {
+      const out = path.join(HOME, 'Exports');
+      const f = engine.save({ name: 'Datum weekly', steps: [
+        { id: 'datum', type: 'app.datum', with: { project: '~/Documents/Datum/Signups', refresh: 'all', formats: 'html, pdf', to: out, fileName: '{{dashboard}} {{week.start}}', save: true } },
+      ] }).flow;
+      const run = await engine.runAndWait(f.id);
+      assert.strictEqual(run.status, 'done', run.error + JSON.stringify(run.steps.map((s) => s.log && s.log.slice(-3))));
+      const o = run.outputs.datum;
+      assert.strictEqual(o.files.length, 2); assert.ok(o.files.every((x) => fs.existsSync(x)));
+      assert.ok(/^Weekly \d{4}-\d{2}-\d{2}\.html$/.test(path.basename(o.files[0])), path.basename(o.files[0]));
+      assert.strictEqual(o.values['Sign-ups'], '244'); assert.strictEqual(o.values['Top source'], 'D2D');
+      assert.strictEqual(o.table.rows.length, 2); assert.strictEqual(o.sources.rows[0].rows, 57);
+      assert.deepStrictEqual(calls.map((c) => c[0]).filter((n) => n !== 'project_context'), ['open_project', 'refresh_sources', 'export_dashboard', 'export_dashboard', 'dashboard_data', 'save_project']);
+      // unsaved changes in another project: never switched
+      open = { name: 'Busy', folder: '/x', unsavedChanges: true };
+      const run2 = await engine.runAndWait(f.id);
+      assert.strictEqual(run2.status, 'failed'); assert.ok(/unsaved changes/.test(run2.error || JSON.stringify(run2.steps)), run2.error);
+      // rows from an earlier step land in a sheet by column name
+      open = { name: 'Signups', folder: proj, unsavedChanges: false }; calls.length = 0;
+      fs.writeFileSync(path.join(HOME, 'costs.csv'), 'Week,Channel,Cost\n2026-11-30,Facebook,400\n2026-11-30,Google,250\n');
+      const g = engine.save({ name: 'Datum rows', steps: [
+        { id: 't', type: 'data.read', with: { file: path.join(HOME, 'costs.csv'), header: true } },
+        { id: 'datum', type: 'app.datum', with: { project: proj, refresh: 'none', rows: '{{steps.t.table}}', rowsTo: 'Costs', formats: '', save: false } },
+      ] }).flow;
+      const run3 = await engine.runAndWait(g.id);
+      assert.strictEqual(run3.status, 'done', run3.error);
+      assert.ok(Array.isArray(run3.outputs.datum.files) && run3.outputs.datum.files.length === 0);
+      assert.ok(!calls.some((c) => c[0] === 'refresh_sources' || c[0] === 'save_project'));
+      const ap = calls.find((c) => c[0] === 'append_rows')[1];
+      assert.deepStrictEqual(ap.header, ['Week', 'Channel', 'Cost']); assert.strictEqual(ap.sheet, 'Costs'); assert.strictEqual(ap.rows.length, 2); assert.strictEqual(ap.mode, 'append');
+    } finally { fake.close(); }
+  });
+
   engine.shutdown(); server.close();
   console.log(`\n${passed} passed${fails.length ? `, ${fails.length} failed: ${fails.join(', ')}` : ''}`);
   if (process.env.KEEP) console.log('kept', ROOT); else try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch {}

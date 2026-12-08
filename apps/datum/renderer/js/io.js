@@ -24,6 +24,8 @@
   IO.blankProject = (name = 'Untitled project') => ({ id: D.uid(), name, dir: null, brand: D.clone(D.DEFAULT_BRAND), sheets: [], activeId: null, createdAt: Date.now() });
 
   IO.load = (project, { dirty = false } = {}) => {
+    // data sets (2.0 and before) are now sources: same fields, under sheet.feed
+    (project.sheets || []).forEach((s) => { if (s.dataset && !s.feed) { s.feed = { id: D.uid(), kind: s.dataset.mode === 'folder' ? 'folder' : 'files', schedule: s.dataset.auto === false ? 'off' : 'watch', history: true, ...s.dataset }; delete s.dataset; } });
     project.brand = { ...D.clone(D.DEFAULT_BRAND), ...(project.brand || {}) };
     if (!project.activeId || !project.sheets.find((s) => s.id === project.activeId)) project.activeId = project.sheets[0] && project.sheets[0].id;
     D.state.project = project;
@@ -32,6 +34,7 @@
     D.resetHistory();
     D.app.renderAll();
     D.emit('dirty');
+    D.emit('project-loaded', project);
   };
 
   IO.guardUnsaved = async () => {

@@ -14,6 +14,7 @@ Map how things connect, then walk down any path with a smooth zoom. Part of the 
 - **Present** (**Cmd/Ctrl+Enter**): charts (a live trace or a scenario), notes (as slides split at headings), guides and screenshot slideshows.
 - **Export PDF** (**Cmd/Ctrl+E**): notes, charts (fit to Letter/A4 or one big poster page, plus each step's notes and the scenarios), guides, or a whole project.
 - **Search everything** (**Cmd/Ctrl+K**), including single steps inside charts.
+- **From Datum** (Utility Suite link): Datum's **Map the project in Trace** sends a chart of how a Datum project fits together (sources → data sheets → dashboards), and its headline-number steps stay **live**: while Datum has that project open, their numbers update once a minute. **Write a how-to guide in Trace** sends a guide with a picture of every dashboard page and what each card shows. Each arrives as a new project, so nothing you have open is touched.
 
 ## Code map
 
@@ -22,6 +23,8 @@ src/main.js           window, menu, IPC, trace-media:// protocol, PDF export, se
 src/store.js          projects on disk (plain Node; tested)
 src/capture.js        global shortcuts, capture bar, region overlay (desktopCapturer)
 src/folders.js        reads a real folder into a tree (tested)
+src/suite.js          the Utility Suite link: importProject / listProjects for other apps, Datum's live numbers (tested)
+src/suitelink.js      unchanged copy of tools/suitelink.js
 src/renderer/
   app.js              shell: projects, sidebar, undo, saving, palette, settings, Overview, viewer, picker
   chart.js            chart editor, camera, trace mode, scenarios, inspector, find-file

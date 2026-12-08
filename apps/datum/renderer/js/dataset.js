@@ -289,11 +289,11 @@
     const t = table(res, o);
     const n = t.rows.length;
     const ncol = t.header.length;
-    const keepCols = sheet.dataset ? Math.max(0, (sheet.cells[0] || []).length) : 0;
-    const prevW = sheet.dataset ? sheet.dataset.width : 0;
+    const keepCols = sheet.feed ? Math.max(0, (sheet.cells[0] || []).length) : 0;
+    const prevW = sheet.feed ? sheet.feed.width : 0;
     // columns the user added to the right of the data set: keep them, filling formulas down to the new length
     const extra = [];
-    if (sheet.dataset && prevW) {
+    if (sheet.feed && prevW) {
       for (let c = prevW; c < keepCols; c++) {
         const col = sheet.cells.map((r) => r[c]);
         if (col.every(blank)) continue;
@@ -364,6 +364,13 @@
         card('folderOpen', 'Choose a folder…', 'Every spreadsheet inside. Refresh later to pick up new files', () => go('folder'))),
       h('label', { class: 'chk' }, chk, h('span', null, 'Include subfolders')));
     close = D.modal({ title: 'New data set', width: 560, body, actions: [{ label: 'Cancel' }] });
+  };
+
+  // Sources › Files / Folder
+  DSET.pick = async (mode) => {
+    const picked = await N().openDataFiles(mode === 'folder' ? 'folder' : 'files');
+    if (!picked || !picked.length) return;
+    DSET.preview(mode === 'folder' ? { mode: 'folder', dir: picked[0], recursive: false } : { mode: 'files', paths: picked });
   };
 
   async function listFiles(src) {
@@ -457,6 +464,21 @@
     D.modal({ title: 'Combine into a data set', width: 760, body, actions: [{ label: 'Cancel' }, { label: 'Create data set', primary: true, onClick: () => { setTimeout(() => DSET.create(src, files, res, o), 0); } }] });
   };
 
+  // the same choices the preview makes on its own, without asking (the AI tools, the suite link)
+  DSET.auto = async (src, opts = {}) => {
+    const files = await listFiles(src);
+    if (!files.length) throw new Error(src.mode === 'folder' ? `No .xlsx or .csv files in ${src.dir}` : 'None of those files are spreadsheets Datum can read');
+    const loaded = await analyse(files, {}, () => {});
+    const datedTabs = (x) => (x.data && x.data.sheets ? x.data.sheets.filter((s) => s.vals.length && !s.hidden && DSET.periodFromName(s.wsName)).length : 0);
+    const autoMode = files.length === 1 && datedTabs(loaded[0]) >= 3 ? 'dated' : 'auto';
+    const folderName = src.mode === 'folder' ? String(src.dir).split(/[\\/]/).filter(Boolean).pop() : files[0].name.replace(/\.[a-z0-9]+$/i, '');
+    const o = { name: opts.name || folderName || 'Data Set', sheetMode: autoMode, match: 'name', source: autoMode !== 'dated', period: true, skipTotals: true, dashboard: false, board: !!opts.board, headerRow: null };
+    const res = combine(loaded, o);
+    if (!res.allDated) o.period = false;
+    if (!res.records.length) throw new Error((res.report.find((r) => r.error) || {}).error || 'No rows found to combine');
+    return DSET.create(src, files, res, o);
+  };
+
   DSET.create = async (src, files, res, o) => {
     if (!res.records.length) return D.toast('No rows found to combine', 'warn');
     if (!D.project()) {
@@ -467,7 +489,8 @@
     }
     const sheet = D.app.addSheet('data', { activate: false, name: D.uniqueSheetName(o.name || 'Data Set') });
     const { n, ncol } = fill(sheet, res, o);
-    sheet.dataset = describe(src, files, res, o, ncol);
+    sheet.feed = { id: D.uid(), ...describe(src, files, res, o, ncol), schedule: 'watch', history: true };
+    D.sources && D.sources.afterRefresh(sheet, table(res, o), { quiet: true });
     D.dataVersion++;
     D.commit();
     D.app.activate(sheet.id, true);
@@ -479,7 +502,7 @@
 
   function describe(src, files, res, o, ncol) {
     return {
-      mode: src.mode, dir: src.dir || null, recursive: !!src.recursive, paths: src.mode === 'files' ? files.map((f) => f.path) : null,
+      kind: src.mode === 'folder' ? 'folder' : 'files', mode: src.mode, dir: src.dir || null, recursive: !!src.recursive, paths: src.mode === 'files' ? files.map((f) => f.path) : null,
       opts: { sheetMode: o.sheetMode, match: o.match, source: o.source, period: o.period, skipTotals: o.skipTotals, headerRow: o.headerRow, dedupe: o.dedupe || null, dedupeName: o.dedupe ? ((res.columns.find((c) => c.key === o.dedupe) || {}).name || null) : null, keep: o.keep || 'last' },
       files: res.report.map((r) => ({ path: r.file.path, name: r.file.name, mtime: r.file.mtime, rows: r.rows || 0, error: r.error || null })),
       width: ncol, builtAt: Date.now()
@@ -491,7 +514,7 @@
   const srcOf = (ds) => (ds.mode === 'folder' ? { mode: 'folder', dir: ds.dir, recursive: ds.recursive } : { mode: 'files', paths: ds.paths || [] });
 
   DSET.refresh = async (sheet, how = {}) => {
-    const ds = sheet && sheet.dataset;
+    const ds = sheet && sheet.feed;
     if (!ds) return;
     const src = srcOf(ds);
     const files = (await listFiles(src)).filter((f) => !ownFile(f.path));
@@ -504,7 +527,7 @@
     // nothing readable (a workbook half-saved by Excel or still syncing): keep the rows we have and wait for the next save
     if (!res.records.length && res.report.some((r) => r.error)) {
       const err = res.report.find((r) => r.error);
-      sheet.dataset = { ...ds, files: files.map((f) => ({ path: f.path, name: f.name, mtime: f.mtime, rows: 0, error: err.error })) };
+      sheet.feed = { ...ds, files: files.map((f) => ({ path: f.path, name: f.name, mtime: f.mtime, rows: 0, error: err.error })) };
       D.toast(`“${sheet.name}” couldn't read ${err.file.name} (${err.error}), so it kept its last ${Math.max(0, D.f.usedRows ? D.f.usedRows(sheet) - 1 : 0).toLocaleString()} rows. It will try again the next time the file is saved.`, 'warn', 9000);
       return;
     }
@@ -514,7 +537,9 @@
     const added = files.filter((f) => !prevFiles.has(f.path)).length;
     const changed = files.filter((f) => { const p = (ds.files || []).find((x) => x.path === f.path); return p && p.mtime !== f.mtime; }).length;
     const { n, ncol } = fill(sheet, res, o);
-    sheet.dataset = { ...describe(src, files, res, o, ncol), ...(ds.auto === false ? { auto: false } : {}), ...(ds.autoRebuild === false ? { autoRebuild: false } : {}) };
+    // everything about the source that isn't the file list (id, name, schedule, history…) carries over
+    sheet.feed = { ...ds, ...describe(src, files, res, o, ncol) };
+    D.sources && D.sources.afterRefresh(sheet, table(res, o), how);
     // anything that pointed at the whole column of data (e.g. E2:E63) now reaches the new last row
     if (before && before !== n) growRefs(sheet, before + 1, n + 1);
     D.dataVersion++;
@@ -544,7 +569,7 @@
   let checking = false;
   DSET.check = async () => {
     if (checking || !D.project() || document.hidden) return;
-    const sets = D.project().sheets.filter((s) => s.dataset && s.dataset.auto !== false);
+    const sets = D.project().sheets.filter((s) => s.feed && (!s.feed.kind || s.feed.kind === 'files' || s.feed.kind === 'folder') && s.feed.auto !== false && s.feed.schedule !== 'off');
     if (!sets.length) return;
     // never pull data out from under someone who is typing or answering a dialog
     const v = D.app.view && D.app.view();
@@ -552,7 +577,7 @@
     checking = true;
     try {
       for (const s of sets) {
-        const ds = s.dataset;
+        const ds = s.feed;
         let files;
         try { files = (await listFiles(srcOf(ds))).filter((f) => !ownFile(f.path)); } catch { continue; }
         if (!files.length) continue; // folder offline or unplugged: keep what we have
@@ -590,21 +615,35 @@
     if (target.cf) target.cf.forEach((rule) => { rule.range = fix(rule.range, true); });
   }
 
+  // the engine, for sources.js: a table from anywhere goes through the same writer (user columns kept, refs grown)
+  DSET.engine = { analyse, combine, table, fill, growRefs, readFile };
+  DSET.fillTable = (sheet, t, o = {}) => {
+    const columns = t.header.map((name, i) => ({ key: String(name).toLowerCase() + '#' + i, name: String(name) }));
+    const map = columns.map((_, i) => i);
+    const file = { name: o.label || sheet.name };
+    const res = { columns, records: t.rows.map((r) => ({ file, vals: r, map })), allDated: false, report: [], idCands: [] };
+    const before = Math.max(0, D.f.usedRows ? D.f.usedRows(sheet) - 1 : 0);
+    const out = fill(sheet, res, { source: false, period: false });
+    if (before && before !== out.n) growRefs(sheet, before + 1, out.n + 1);
+    return { ...out, before };
+  };
+
   DSET.info = (sheet) => {
-    const ds = sheet.dataset;
+    const ds = sheet.feed;
     if (!ds) return;
-    const tog = (key, label) => { const c = h('input', { type: 'checkbox' }); c.checked = ds[key] !== false; c.addEventListener('change', () => { ds[key] = c.checked; D.commit({ data: false }); }); return h('label', { class: 'chk' }, c, h('span', null, label)); };
+    const tog = (key, label) => { const c = h('input', { type: 'checkbox' }); c.checked = ds[key] !== false; c.addEventListener('change', () => { ds[key] = c.checked; if (key === 'auto') ds.schedule = c.checked ? 'watch' : 'off'; D.commit({ data: false }); }); return h('label', { class: 'chk' }, c, h('span', null, label)); };
     const list = h('div', { class: 'dset-files' },
       h('div', { class: 'df-row df-head' }, h('span', null, 'File'), h('span', null, 'Rows'), h('span', null, 'Modified'), h('span'), h('span')),
       ...(ds.files || []).map((f) => h('div', { class: `df-row ${f.error ? 'is-err' : 'is-ok'}`, title: f.path }, h('span', { class: 'df-name' }, h('i'), f.name), h('span', null, f.error ? f.error : f.rows.toLocaleString()), h('span', null, f.mtime ? new Date(f.mtime).toLocaleDateString() : ''), h('span'), h('span'))));
-    D.modal({ title: `${sheet.name} · data set`, width: 640,
+    D.modal({ title: `${sheet.name} · source`, width: 640,
       body: h('div', { class: 'dset-dlg' },
         h('p', { class: 'muted' }, ds.mode === 'folder' ? `Every spreadsheet in ${ds.dir}${ds.recursive ? ' and its subfolders' : ''}.` : `${(ds.paths || []).length} chosen files.`, ` Last updated ${new Date(ds.builtAt).toLocaleString()}.`),
         h('div', { class: 'dset-checks' },
           tog('auto', ds.mode === 'folder' ? 'Update automatically when files are added to the folder or changed' : 'Update automatically when these files change'),
-          tog('autoRebuild', 'Rebuild reports made from it when it updates (dashboards always stay live)')),
+          tog('autoRebuild', 'Rebuild decks made from it when it updates (dashboards always stay live)'),
+          tog('history', 'Keep a snapshot in the data library whenever the data changes')),
         ds.opts && ds.opts.dedupe ? h('p', { class: 'muted small' }, `Repeats of the same ${(ds.opts.dedupeName || 'ID')} are removed, keeping ${ds.opts.keep === 'first' ? 'the first copy found' : 'the copy from the newest file'}.`) : null,
         list),
-      actions: [{ label: 'Close' }, { label: 'Refresh now', primary: true, onClick: () => { setTimeout(() => DSET.refresh(sheet), 0); } }] });
+      actions: [{ label: 'History…', onClick: () => { setTimeout(() => D.sources.history(sheet), 0); } }, { label: 'Close' }, { label: 'Refresh now', primary: true, onClick: () => { setTimeout(() => DSET.refresh(sheet), 0); } }] });
   };
 })();

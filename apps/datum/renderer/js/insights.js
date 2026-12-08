@@ -232,7 +232,7 @@
   // "Number of records": lets lists with nothing to add up (sign-ups, tickets, leads…) be counted, grouped and trended
   const RECORD_WORDS = [[/sign.?ups?/i, 'Sign-ups'], [/\bleads?\b/i, 'Leads'], [/\borders?\b/i, 'Orders'], [/tickets?/i, 'Tickets'], [/applications?|applicants?/i, 'Applications'], [/registrations?/i, 'Registrations'], [/bookings?|reservations?/i, 'Bookings'], [/subscri/i, 'Subscribers'], [/enrol/i, 'Enrollments'], [/\bcalls?\b/i, 'Calls'], [/visits?/i, 'Visits'], [/installs?/i, 'Installs'], [/customers?/i, 'Customers'], [/responses?|survey/i, 'Responses'], [/hires?|candidates?/i, 'Candidates'], [/deals?/i, 'Deals'], [/transactions?/i, 'Transactions'], [/incidents?|issues?|cases?/i, 'Cases']];
   DS.recordsName = (p) => {
-    const hay = [p.sheet && p.sheet.name, p.sheet && p.sheet.dataset && (p.sheet.dataset.dir || '')].filter(Boolean).join(' ');
+    const hay = [p.sheet && p.sheet.name, p.sheet && p.sheet.feed && (p.sheet.feed.dir || '')].filter(Boolean).join(' ');
     for (const [re, nm] of RECORD_WORDS) if (re.test(hay)) return nm;
     return 'Records';
   };
@@ -493,7 +493,10 @@
       const last = periods[periods.length - 1];
       const spanDays = Math.round((startOfDay(last[1]) - startOfDay(last[0])) / 86400000) + 1;
       const covered = Math.round((startOfDay(hi) - startOfDay(last[0])) / 86400000) + 1;
-      if (periods.length >= 2 && spanDays - covered >= Math.max(2, Math.ceil(spanDays * 0.1))) {
+      // one row per week or month (dated on its first day) means the last period is complete
+      const uniq = [...new Set(ds.map((d) => startOfDay(d).getTime()))].sort((x, y) => x - y);
+      let step = Infinity; for (let i = 1; i < uniq.length; i++) step = Math.min(step, (uniq[i] - uniq[i - 1]) / 86400000);
+      if (periods.length >= 2 && !(uniq.length > 1 && step >= spanDays * 0.8) && spanDays - covered >= Math.max(2, Math.ceil(spanDays * 0.1))) {
         const days = covered - 1;
         const ps = periods[periods.length - 2][0], pe = new Date(ps.getFullYear(), ps.getMonth(), ps.getDate() + days);
         const w0 = calc.block(2);
@@ -501,7 +504,11 @@
         calc.set(1, w0, F().isoDate(ps), { fmt: 'date' }); calc.set(1, w0 + 1, F().isoDate(pe < periods[periods.length - 2][1] ? pe : periods[periods.length - 2][1]), { fmt: 'date' });
         partial = { through: hi, days: days + 1, crit: `${dR},">="&${calc.ref(1, w0)},${dR},"<="&${calc.ref(1, w0 + 1)}` };
       }
-      return (period = { rows: true, c0, n: periods.length, col: (m) => c0 + 3 + used.indexOf(m), has: (m) => used.includes(m), partial });
+      // the first period only partly in the data (records start on a Thursday): never compared as if it were whole
+      const firstSpan = Math.round((startOfDay(periods[0][1]) - startOfDay(periods[0][0])) / 86400000) + 1;
+      const missed = Math.round((startOfDay(lo) - startOfDay(periods[0][0])) / 86400000);
+      const startPartial = periods.length >= 2 && !(uniq.length > 1 && step >= firstSpan * 0.8) && missed >= Math.max(2, Math.ceil(firstSpan * 0.1));
+      return (period = { rows: true, c0, n: periods.length, col: (m) => c0 + 3 + used.indexOf(m), has: (m) => used.includes(m), partial, startPartial });
     };
     const series = (m) => {
       const pt = periodTable();
@@ -755,15 +762,21 @@
       const pt = periodTable();
       const part = pt.rows && pt.partial && X.additive(m) && n >= 3 ? pt.partial : null;
       // best / weakest / trend look at complete periods only
-      const vv = part ? `DROP(${v},-1)` : v, nn = part ? n - 1 : n;
-      out.push(`${m.name} ${m.role === 'ratio' ? 'averaged' : 'totaled'} ${T(m.role === 'ratio' ? X.agg(m) : `SUM(${v})`, m)} across ${n} ${u}s, {{IF(SLOPE(${vv},SEQUENCE(${nn}))${m.lowerBetter ? '<' : '>'}0,"trending in the right direction","trending the wrong way")}}${part ? ` (counting complete ${u}s)` : ''}.`);
+      const firstPart = pt.rows && pt.startPartial && X.additive(m);
+      let vv = part ? `DROP(${v},-1)` : v, nn = part ? n - 1 : n;
+      let ll = lab;
+      if (firstPart && nn > 2) { vv = `DROP(${vv},1)`; nn -= 1; if (lab) ll = `DROP(${lab},1)`; }
+      const thin = firstPart && n === 2; // one whole period and a sliver: no trend, best or worst to speak of
+      if (thin) out.push(`${m.name} ${m.role === 'ratio' ? 'averaged' : 'totaled'} ${T(m.role === 'ratio' ? X.agg(m) : `SUM(${v})`, m)} across ${n} ${u}s.`);
+      else out.push(`${m.name} ${m.role === 'ratio' ? 'averaged' : 'totaled'} ${T(m.role === 'ratio' ? X.agg(m) : `SUM(${v})`, m)} across ${n} ${u}s, {{IF(SLOPE(${vv},SEQUENCE(${nn}))${m.lowerBetter ? '<' : '>'}0,"trending in the right direction","trending the wrong way")}}${part ? ` (counting complete ${u}s)` : ''}.`);
       if (lab && part) {
         // don't call a half-finished period a drop: compare it with the same stretch of the previous one
         const pv = X.aggIf(m, part.crit);
         out.push(`So far this ${u} ({{INDEX(${lab},${n})}}, through ${shortDate(part.through)}): ${T(last, m)}, {{IF(${last}>=${pv},"up","down")}} {{TEXT(ABS(PCTCHANGE(${last},${pv})),"0.0%")}} on the same ${part.days} days of the prior ${u} (${T(pv, m)}).`);
         if (n >= 3) out.push(`Last full ${u} ({{INDEX(${lab},${n - 1})}}): ${T(prev, m)}, {{IF(${prev}>=INDEX(${v},${n - 2}),"up","down")}} {{TEXT(ABS(PCTCHANGE(${prev},INDEX(${v},${n - 2}))),"0.0%")}} on the ${u} before.`);
-      } else if (lab) out.push(`Latest ${u} ({{INDEX(${lab},${n})}}): ${T(last, m)}, {{IF(${last}>=${prev},"up","down")}} {{TEXT(ABS(PCTCHANGE(${last},${prev})),"0.0%")}} on the prior ${u} and {{IF(${last}>=AVERAGE(${v}),"above","below")}} the ${n}-${u} average of ${T(`AVERAGE(${v})`, m)}.`);
-      if (lab) out.push(`Best ${u}: {{INDEX(${lab},MATCH(${best}(${vv}),${vv},0))}} at ${T(`${best}(${vv})`, m)}. Weakest${part ? ' full ' + u : ''}: {{INDEX(${lab},MATCH(${worst}(${vv}),${vv},0))}} at ${T(`${worst}(${vv})`, m)}.`);
+      } else if (lab && firstPart && n === 2) out.push(`Latest ${u} ({{INDEX(${lab},${n})}}): ${T(last, m)}. The ${u} before only partly falls in the data, so there's no fair comparison yet.`);
+      else if (lab) out.push(`Latest ${u} ({{INDEX(${lab},${n})}}): ${T(last, m)}, {{IF(${last}>=${prev},"up","down")}} {{TEXT(ABS(PCTCHANGE(${last},${prev})),"0.0%")}} on the prior ${u} and {{IF(${last}>=AVERAGE(${v}),"above","below")}} the ${n}-${u} average of ${T(`AVERAGE(${v})`, m)}.`);
+      if (lab && !thin) out.push(`Best ${u}: {{INDEX(${ll},MATCH(${best}(${vv}),${vv},0))}} at ${T(`${best}(${vv})`, m)}. Weakest${part || ll !== lab ? ' full ' + u : ''}: {{INDEX(${ll},MATCH(${worst}(${vv}),${vv},0))}} at ${T(`${worst}(${vv})`, m)}.`);
       if (n >= 3 && m.role !== 'ratio' && (m.first || 0) > 0) out.push(`From first to latest ${u}, ${lower(m.name)} changed {{TEXT(PCTCHANGE(${last},INDEX(${v},1)),"+0.0%;-0.0%")}}.`);
       return out;
     }

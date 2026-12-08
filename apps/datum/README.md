@@ -23,10 +23,10 @@ Everything lands in `dist/`:
 
 | File | What it is |
 |---|---|
-| `Datum-2.0.0-mac-universal.dmg` | Mac installer (drag to Applications). Works on Apple Silicon and Intel Macs |
-| `Datum-2.0.0-mac-universal.zip` | Mac app, zipped. Unzip and double-click Datum |
-| `Datum-2.0.0-win-x64.exe` | Windows installer |
-| `Datum-2.0.0-win-x64.zip` | Windows app, zipped. Unzip and run `Datum.exe`, no install needed |
+| `Datum-2.1.0-mac-universal.dmg` | Mac installer (drag to Applications). Works on Apple Silicon and Intel Macs |
+| `Datum-2.1.0-mac-universal.zip` | Mac app, zipped. Unzip and double-click Datum |
+| `Datum-2.1.0-win-x64.exe` | Windows installer |
+| `Datum-2.1.0-win-x64.zip` | Windows app, zipped. Unzip and run `Datum.exe`, no install needed |
 
 The people you send these to don't need Node.js or anything else installed.
 
@@ -60,6 +60,21 @@ Reports and dashboards are one thing since 2.0: a dashboard *is* the report, and
 - **Paste cells into a Docu Sheet**: copy a range in a Data Sheet, paste into a document, and choose linked table, linked chart or live total.
 - Linked cells show a small cyan corner on the Data Sheet; the status bar tells you how many places use the sheet. Renaming a sheet or inserting rows updates every reference.
 
+## Sources: data that stays current
+
+Every Data Sheet can have a **source**: where its rows come from and how it stays current. **Sources** in the top bar lists them all with when each last refreshed, and **Add a source** offers:
+
+- **Files** or a **Folder** of spreadsheets (what data sets were before 2.1, and existing ones convert on their own): new and changed files are picked up within about 20 seconds.
+- **Web link**: a link to a CSV, JSON or Excel file, or a shared **Google Sheets**, **OneDrive / SharePoint** or **Dropbox** sheet (Datum turns the sharing link into a download). JSON lists are found automatically and nested fields are flattened (`customer.tier`).
+- **API**: any REST API that answers with JSON. Query parameters, headers, POST bodies, and paging by page number, offset, next token or next link. **Keys** (Sources › Keys) are encrypted with your system keychain and written as `{{secret:Name}}`, so they're never saved in a project or shared with it.
+- **Lumen**: daily spend, impressions, clicks, results and revenue per campaign (or the GA4 / YouTube / Salesforce metrics), read straight from Lumen's data on this computer. Lumen doesn't need to be open.
+
+Each source has a **refresh** setting: when the files change, when the project opens, every 15 minutes / hour / 6 hours, every day at a time, or every week on a day. A refresh that fails keeps the last good rows and says why. **Each refresh** can replace the rows, or **add its rows under a "Pulled" date**, which turns an API that only reports today's totals into a history you can chart.
+
+**History:** every time a source's data changes, Datum keeps a dated CSV snapshot in the **Datum Library** (`~/Documents/Datum Library`, changeable in Sources). The **History** button on the sheet lists them, **Compare** shows rows and column totals then vs now, and **Open as sheet** brings an older version back as its own Data Sheet.
+
+**Live dashboards:** a dashboard shows when its data last came in (*Updated 3 min ago*, click to refresh everything behind it). **Present** shows dashboards full screen for a TV or a meeting: nothing but the cards, optionally rotating between dashboards, tall dashboards drifting slowly down and back up, and web / API / Lumen sources refreshing at least every 5 minutes. Esc stops.
+
 ## Shortcuts that save time
 
 - **Quick dashboard** (the *Dashboard* button on a Data Sheet → *Choose what it shows…*) turns a table into a finished report, whether the table has amounts to add up (spend, revenue) or is a list of records to count (sign-ups, leads, tickets).
@@ -70,7 +85,7 @@ Reports and dashboards are one thing since 2.0: a dashboard *is* the report, and
   - **Lists of records** are counted: how many per week or month, which source or market brings the most, each group's share, a stacked breakdown of one category by another (market by source), and a ranked table with shares. A month still in progress is compared with the same days of the previous month, never called a drop, and best / weakest months only count complete ones.
   - **What you get:** a dashboard with a title band (period, filters, rows), date and category filters, headline cards (totals, the latest week or month against the one before, which group leads), a *What stands out* card of written insights, the charts you picked and a table. Everything follows the filters, including the sentences. *Build it for me* skips the questions and takes the recommendations. Slide decks are still built from live formulas on a "· Calc" sheet.
   - **Edit setup** on the dashboard reopens the builder with your choices.
-- **Data sets** - New sheet → *Data set (combine files)*, or *Combine files* on the start screen. Pick a set of spreadsheets or a whole folder (monthly exports, one file per region…) and Datum stacks them into one Data Sheet without opening each file. It finds the header row in each file, lines columns up by name (any order) or by position, skips total rows and repeated headers, and can add **Source** and **Period** columns (the period comes from dates in file names such as `Sales 2024-03.xlsx`, `Q1 2024` or `March 2024`). Formulas in the files are calculated, and the preview flags files with missing or extra columns. **It stays current on its own:** drop a new export into the folder (or save over one) and within about 20 seconds the data set re-reads itself. Dashboards update live, and decks built from it are rebuilt automatically (both can be switched off in the data set's *files* panel). **Refresh** does the same on demand. Formulas and charts that cover the whole data grow with it, and columns you added keep their formulas. **One workbook with a tab per week or month:** pick the workbook and Datum stacks every tab with a date in its name (`10-04-26`, `9-7-25`, `Mar 2024`…), leaving summary, blank and helper tabs out. It adds **Worksheet** and **Period** columns (the period comes from the tab name), and when you add a new week's tab and save the workbook, the data set picks it up within about 20 seconds. If the file can't be read for a moment (Excel or OneDrive still saving it), the data set keeps its last rows and tries again on the next save. **Duplicates:** when the files share an ID column (Order ID, Email, Object Number…), the preview says how many records repeat and can remove repeats, keeping the copy from the newest file or the first one found.
+- **Files and folders** (a source, see *Sources* below) - **Sources › Add a source › Files / Folder**, or *Connect data* on the start screen. Pick a set of spreadsheets or a whole folder (monthly exports, one file per region…) and Datum stacks them into one Data Sheet without opening each file. It finds the header row in each file, lines columns up by name (any order) or by position, skips total rows and repeated headers, and can add **Source** and **Period** columns (the period comes from dates in file names such as `Sales 2024-03.xlsx`, `Q1 2024` or `March 2024`). Formulas in the files are calculated, and the preview flags files with missing or extra columns. **It stays current on its own:** drop a new export into the folder (or save over one) and within about 20 seconds the data set re-reads itself. Dashboards update live, and decks built from it are rebuilt automatically (both can be switched off in the data set's *files* panel). **Refresh** does the same on demand. Formulas and charts that cover the whole data grow with it, and columns you added keep their formulas. **One workbook with a tab per week or month:** pick the workbook and Datum stacks every tab with a date in its name (`10-04-26`, `9-7-25`, `Mar 2024`…), leaving summary, blank and helper tabs out. It adds **Worksheet** and **Period** columns (the period comes from the tab name), and when you add a new week's tab and save the workbook, the data set picks it up within about 20 seconds. If the file can't be read for a moment (Excel or OneDrive still saving it), the data set keeps its last rows and tries again on the next save. **Duplicates:** when the files share an ID column (Order ID, Email, Object Number…), the preview says how many records repeat and can remove repeats, keeping the copy from the newest file or the first one found.
 - **Doc → Deck** - headings become slides, bullets become bullet points, linked charts come along still linked.
 - **PDF pages → slides** - hover a PDF page and send it to a deck or dashboard as an image.
 - **Brand kit** - colors, chart palette, fonts and logo used across the project. *Apply brand* restyles a whole deck and stamps the logo.
@@ -115,7 +130,10 @@ A Dashboard Sheet is a live grid of widgets over one or more Data Sheets or a da
 - When a sheet has summary blocks or helper formulas beside its records, dashboards and Quick dashboard read only the records table (labelled columns, down to the last row with typed data).
 - **Repeated records:** when the data has an ID column that repeats (the same customer in two weeks' exports, say), the toolbar shows how many, and *Count each … once* leaves the repeats out of every widget.
 - Rates such as cost per result are worked out from the filtered totals, so they stay correct at any date range.
-- **PDF** asks for the page size (Letter, A4, Legal, Tabloid, A3, or one long page) and orientation, then lays the dashboard out on real pages: filter controls are left out (the filters are listed in the title band), widgets are never split across pages, and every page has a footer with the title and page number.
+- **Look** (the palette button): light, dark or brand colours, raised / outline / flat cards, comfortable or compact spacing, on screen and in every export.
+- **Targets and notes:** a KPI can have a target (a progress bar, green when met, amber within 10%, red otherwise; *lower is better* for costs), a chart a dashed **goal line**, any card its own number format (money, percent, 1.2K…) and a note underneath.
+- **Share** (top right): an **interactive web page** (one .html file anyone can open in a browser, filters and all, carrying only the columns the dashboard uses so names and emails stay behind), **PDF**, **PowerPoint** (one 16:9 slide per page) or **Excel** (a Data tab and a Summary tab of live SUMIFS / COUNTIFS formulas). Also **Schedule it with Cadence**, **Write a how-to guide in Trace** and **Map the project in Trace**.
+- **PDF** asks for the page size (Letter, A4, Legal, Tabloid, A3, 16:9 slides, or one long page), orientation and an optional cover page (title, headline numbers and what stands out), then lays the dashboard out on real pages: filter controls are left out (the filters are listed in the title band), widgets are never split across pages, and every page has a footer with the title and page number.
 
 ## Ask Datum
 
@@ -126,12 +144,19 @@ Click **Ask Datum** in the top bar (Ctrl+J) and ask in plain words: "build me a 
 - Every number placed is a live formula. Any figure in a written reply that can't be matched to your data is flagged.
 - **Or let a full AI do the work** (⋯ → *Who answers*): **Claude Code** or **Codex** on this computer (they use your own sign-in), or an API key for Anthropic (Claude), OpenAI (GPT), Google Gemini, OpenRouter, xAI, Mistral, DeepSeek, Groq, or a local Ollama / LM Studio model. That AI gets the same tools as the plugins below and builds, checks (screenshots) and refines dashboards itself. API keys are encrypted with the system keychain.
 
+## Cadence and Trace (the Utility Suite link)
+
+Datum talks to the other suite apps directly on this computer (the Utility Suite link), starting them in the background when needed.
+
+- **Cadence**: *Share › Schedule it with Cadence…* makes an automation that, every week (or weekday, or day) at a time you pick, refreshes the project's sources, saves the dashboard as a web page / PDF / PowerPoint / Excel into a folder (a new one each week if you like) and tells you. It runs even when Datum is closed: Cadence opens Datum in the background. In Cadence the **Datum** step does the same in any automation, and can also add rows from an earlier step (an export it downloaded) to a Data Sheet before the dashboards are saved. It never switches Datum away from a project with unsaved changes.
+- **Trace**: *Map the project in Trace* draws how the project fits together (sources → Data Sheets → dashboards, decks and documents), with each dashboard's headline numbers as steps that stay live in Trace while Datum has the project open. *Write a how-to guide in Trace* makes a step-by-step guide for a dashboard: where its numbers come from, a picture of every page with what each card shows, filtering and sharing.
+
 ## Claude and ChatGPT plugins
 
 Datum can be added to **Claude Desktop**, **Claude Code** and **Codex** (OpenAI's coding agent, signed in with ChatGPT) as a plugin, so you can ask there: "use Datum to build a dashboard from my sign-ups sheet and export it as a PDF". Open Ask Datum → ⋯ (or search *AI settings* with Ctrl+K) and click **Add** next to each app; Datum writes the entry into that app's settings (backing up the old file first). Restart Claude Desktop afterwards.
 
 - The plugin is a small MCP server (`mcp/datum-mcp.js`, copied to Datum's app-data folder so it survives updates). It talks to the running Datum over a private local connection (127.0.0.1, a random port and a token only Datum and the plugin can read). If Datum isn't running, it starts it in the background.
-- Tools: project_context, open_project, new_project, save_project, import_files, read_sheet, profile_sheet, write_cells, create_sheet, quick_dashboard, get_dashboard, add_widget, update_widget, remove_widget, update_dashboard, set_filters, dashboard_data, write_document, show_sheet, screenshot, export_pdf, and datum_guide (how Datum works and what makes a good report).
+- Tools: project_context, open_project, new_project, save_project, import_files, read_sheet, profile_sheet, write_cells, append_rows, create_sheet, list_sources, add_source, refresh_sources, source_history, quick_dashboard, get_dashboard, add_widget, update_widget, remove_widget, update_dashboard, set_filters, dashboard_data, export_dashboard, export_pdf, write_document, show_sheet, screenshot, lineage, send_to_trace, schedule_with_cadence, and datum_guide (how Datum works and what makes a good report). The same tools answer Cadence and Trace on the suite link.
 - A small "Claude · quick dashboard" note appears at the bottom of Datum while an outside AI works, and everything it does can be undone.
 - The ChatGPT desktop app itself only takes remote (internet) connectors, so for GPT use Codex, or an OpenAI API key in Ask Datum.
 
@@ -165,9 +190,17 @@ Other things that work:
 
 - Images on slides (and on older report pages) can have a border (any color and thickness), rounded corners, a circle crop and a drop shadow - with one-click presets. Borders and shadows carry into PowerPoint.
 
+## Tests
+
+```
+npm test            # sources, keys, paging, Lumen, the data library (plain Node, no network)
+npm run test:app    # the app end to end: sources, dashboards, sharing, the suite (e2e/*.steps.js; uses xvfb-run on Linux)
+```
+`e2e/suite.steps.js` also starts Trace and Cadence from `../trace` and `../cadence` (or `SUITE_APPS`).
+
 ## Known limits
 
-- Data sets read .xlsx, .xlsm, .csv and .tsv files. Up to 150,000 rows per worksheet are read.
+- Sources refresh on schedule while Datum is open; for refreshes when it's closed, schedule them with Cadence. File and folder sources read .xlsx, .xlsm, .csv and .tsv files. Up to 150,000 rows per worksheet are read.
 - **Saving is crash-safe:** files are written to a hidden temporary file first and swapped in, so a crash or full disk never leaves a half-written file. If one sheet can't be written (for example its file is open in Excel), the rest is still saved and that sheet stays marked unsaved. The previous `project.datum` is kept as a hidden backup and used automatically if the main one is ever damaged. A widget whose column has disappeared says so, and unexpected errors show a short message instead of failing silently.
 - Imports keep content, layout and most styling, including Excel merged cells, borders and conditional formatting. Animations, SmartArt, Excel charts and pivot tables, and complex Word page layouts are not reproduced - but untouched files are never overwritten.
 - Old `.xls` files aren't supported; save them as `.xlsx` first.

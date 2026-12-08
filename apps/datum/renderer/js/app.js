@@ -55,8 +55,8 @@
     s._jump = range;
     A.activate(sheetId, true);
   };
-  A.renameSheet = async (s) => {
-    const n = await D.prompt('Rename sheet', s.name);
+  A.renameSheet = async (s, to) => {
+    const n = to || (await D.prompt('Rename sheet', s.name));
     if (!n || n === s.name) return;
     if (D.project().sheets.some((x) => x !== s && x.name.toLowerCase() === n.toLowerCase())) return D.toast('Another sheet already has that name', 'warn');
     if (s.type === 'data') D.f.renameRefs(s.name, n);
@@ -89,7 +89,7 @@
     { header: 'New sheet' },
     ...['data', 'slide', 'docu', 'dash'].map((t) => ({ label: `${D.TYPE_META[t].label}`, icon: D.TYPE_META[t].icon, kbd: '.' + (t === 'docu' ? 'docx' : D.TYPE_META[t].ext), onClick: () => A.addSheet(t) })),
     { sep: true },
-    { label: 'Data set (combine files)…', icon: 'layers', onClick: () => D.dataset.start() },
+    { label: 'Data from a source…', icon: 'database', onClick: () => D.sources.add() },
     { label: 'Open file as sheet…', icon: 'fileUp', kbd: 'Ctrl+Shift+O', onClick: () => D.io.openFiles() }
   ]);
 
@@ -146,6 +146,7 @@
     if (p) {
       const exportBtn = D.btn('download', 'Export', () => exportMenu(exportBtn), { label: 'Export', caret: true, cls: 'top' });
       top.append(
+        D.btn('database', 'Sources: where your data comes from, when it refreshes, and its history', () => D.sources.panel(), { label: 'Sources', cls: 'top' }),
         D.btn('palette', 'Brand kit - colors, fonts and logo used across the project', () => A.brandKit(), { label: 'Brand', cls: 'top' }),
         exportBtn,
         D.btn('save', 'Save project folder (Ctrl+S)', () => D.io.save(), { label: 'Save', cls: 'top primary' })
@@ -206,7 +207,7 @@
         { label: `Export .${ext}`, icon: 'download', onClick: () => D.io.exportSheet(s, ext) },
         s.type !== 'data' && ext !== 'pdf' ? { label: 'Export PDF', icon: 'pdf', onClick: () => D.io.exportSheet(s, 'pdf') } : null,
         s.type === 'docu' ? { label: 'Turn into a slide deck', icon: 'wand', onClick: () => D.sheetTypes.docu.toDeck(s) } : null,
-        s.dataset ? { label: 'Refresh data set', icon: 'refresh', onClick: () => D.dataset.refresh(s) } : null,
+        s.feed ? { label: 'Refresh source', icon: 'refresh', onClick: () => D.sources.refresh(s) } : null,
         s.type === 'data' ? { label: 'Build dashboard', icon: 'grid', onClick: () => D.sheetTypes.dash.createFor([s.id]) } : null,
         s.type === 'data' && D.board.siblings(s).length > 1 ? { label: `Build dashboard from all ${D.board.siblings(s).length} tabs like this`, icon: 'grid', onClick: () => { const sib = D.board.siblings(s); D.sheetTypes.dash.createFor(sib.map((x) => x.id), `${String(s.name).split(' · ')[0]} Dashboard`); } } : null,
         s.type === 'data' ? { label: 'Build dashboard - choose what it shows…', icon: 'sparkles', onClick: () => D.dash.open(s, D.links.autoRange(s)) } : null,
@@ -273,7 +274,7 @@
           h('button', { class: 'btn primary lg', onclick: async () => { await D.io.newProject('blank'); } , html: D.icon('plus', 16) + '<span>New project</span>' }),
           h('button', { class: 'btn lg', onclick: () => D.io.openFolder(), html: D.icon('folderOpen', 16) + '<span>Open project folder</span>' }),
           h('button', { class: 'btn lg ghost', onclick: () => D.io.openFiles(), html: D.icon('fileUp', 16) + '<span>Open files</span>' }),
-          h('button', { class: 'btn lg ghost', title: 'Combine many spreadsheets with the same layout into one Data Sheet', onclick: () => D.dataset.start(), html: D.icon('layers', 16) + '<span>Combine files</span>' }))),
+          h('button', { class: 'btn lg ghost', title: 'Files, a folder of exports, a web link, an API or Lumen: data that stays current', onclick: () => D.sources.add(), html: D.icon('database', 16) + '<span>Connect data</span>' }))),
       h('div', { class: 'home-cols' },
         h('div', { class: 'home-col' },
           h('div', { class: 'home-h' }, 'Start from a template'),
@@ -382,8 +383,11 @@
     add('Open files as sheets…', 'fileUp', () => D.io.openFiles(), 'Ctrl+Shift+O');
     add('Ask Datum (assistant)', 'sparkles', () => D.ai.open(), 'Ctrl+J');
     add('Ask Datum settings - offline model', 'sparkles', () => D.ai.settings());
-    add('New data set (combine files)…', 'layers', () => D.dataset.start());
-    if (p) p.sheets.filter((s) => s.dataset).forEach((s) => add(`Refresh data set ${s.name}`, 'refresh', () => D.dataset.refresh(s)));
+    add('Sources: connect data, refresh, history…', 'database', () => D.sources.panel());
+    add('Add a source (files, folder, web link, API, Lumen)…', 'plus', () => D.sources.add());
+    add('Keys for APIs and private links…', 'key', () => D.sources.keys());
+    if (p) add('Map this project in Trace (sources → sheets → dashboards)', 'map', () => D.suite.mapInTrace());
+    if (p) p.sheets.filter((s) => s.feed).forEach((s) => add(`Refresh source ${s.name}`, 'refresh', () => D.sources.refresh(s)));
     D.templates.list.forEach((t) => add(`New project: ${t.name}`, 'plus', async () => { await D.io.newProject(t.id); if (D.project()) D.templates.after(D.project()); }, '', 'New project'));
     add('Keyboard shortcuts', 'command', () => A.shortcuts());
 

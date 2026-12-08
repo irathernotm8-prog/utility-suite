@@ -11,8 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   pickFolder: call('folder:pick'), scanFolder: call('folder:scan'),
   capture: call('capture'), captureBar: call('capture:bar'), capturePermission: call('capture:permission'), openCaptureSettings: call('capture:openSettings'),
   fullscreen: call('window:fullscreen'), windowChrome: call('window:chrome'),
-  open: call('open'), reveal: call('reveal'), openPath: call('openPath'), openLibrary: call('library:open'),
+  open: call('open'), reveal: call('reveal'), openPath: call('openPath'), openLibrary: call('library:open'), datumValues: call('datum:values'),
   pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch (_) { return ''; } },
-  onMediaAdded: on('media-added'), onMenu: on('menu'), onFullscreen: on('fullscreen'), onBar: on('bar'), onError: on('error'),
+  onMediaAdded: on('media-added'), onImported: on('imported'), onMenu: on('menu'), onFullscreen: on('fullscreen'), onBar: on('bar'), onError: on('error'),
   onFlush: (fn) => ipcRenderer.on('trace:flush', async () => { try { await fn(); } finally { ipcRenderer.send('trace:flushed'); } })
 });

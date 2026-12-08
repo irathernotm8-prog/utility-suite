@@ -132,6 +132,27 @@ const STEPS = {
     outputs: [{ key: 'table', label: 'First copied table', kind: 'table' }, { key: 'tables', label: 'Copied tables by name', kind: 'object' }, { key: 'values', label: 'Card values by name', kind: 'object' }, { key: 'text', label: 'Copied text by name', kind: 'object' }, { key: 'file', label: 'First file (screenshot or download)', kind: 'file' }, { key: 'files', label: 'All files', kind: 'files' }, { key: 'images', label: 'Screenshots', kind: 'files' }],
   },
 
+  'app.datum': {
+    group: 'apps', label: 'Datum', icon: 'report', summary: 'Refresh a Datum project’s data, add rows to it, and save its dashboards as a web page, PDF, PowerPoint or Excel. Talks to Datum directly: nothing is clicked, and Datum opens in the background if it’s closed.',
+    doc: 'Works through the Utility Suite link (Datum 2.1+). project = the Datum project folder. refresh: all (every source in the project: folders, web links, APIs, Lumen), none, or a sheet name. rows (optional) = a table from an earlier step, added to the Data Sheet named in rowsTo (matched by column name; rowsMode append or replace). dashboard = a dashboard name (blank = every dashboard). formats = comma list of pdf, html, pptx, xlsx. to = folder for the files; fileName may use {{dashboard}}. outputs: files, file (first), folder, values (each dashboard’s headline numbers by card title, e.g. values["Sign-ups"]), table (those numbers as rows).',
+    fields: [
+      f('project', 'Datum project folder', 'folder', { required: true, placeholder: '~/Documents/Datum/Weekly Sign-ups' }),
+      f('refresh', 'Refresh its data first', 'select', { options: [{ value: 'all', label: 'Every source' }, { value: 'none', label: 'Don’t refresh' }, { value: 'sheet', label: 'One Data Sheet' }], default: 'all' }),
+      f('refreshSheet', 'Data Sheet', 'text', { show: { refresh: 'sheet' }, placeholder: 'Orders' }),
+      f('rows', 'Add rows from', 'ref', { accepts: ['table'], placeholder: '{{steps.read.table}}', help: 'Optional: a table from an earlier step.' }),
+      f('rowsTo', 'Into the Data Sheet', 'text', { placeholder: 'Weekly numbers', help: 'Made if it doesn’t exist.' }),
+      f('rowsMode', 'Rows', 'select', { options: [{ value: 'append', label: 'Add under the existing rows' }, { value: 'replace', label: 'Replace the rows' }], default: 'append' }),
+      f('dashboard', 'Dashboard', 'text', { placeholder: 'Every dashboard' }),
+      f('formats', 'Save as', 'text', { default: 'pdf,html', placeholder: 'pdf, html, pptx, xlsx', help: 'Comma list. html is an interactive web page anyone can open. Leave blank to only refresh.' }),
+      f('to', 'Into folder', 'folder', { placeholder: '~/Documents/Datum Exports/{{week.label}}' }),
+      f('fileName', 'File name', 'text', { default: '{{dashboard}} {{today | date:"YYYY-MM-DD"}}' }),
+      f('save', 'Save the Datum project afterwards', 'bool', { default: true }),
+      f('afterwards', 'Afterwards', 'select', { options: [{ value: 'leave', label: 'Leave Datum as it is' }, { value: 'quit', label: 'Quit Datum if Cadence opened it' }], default: 'leave' }),
+      f('timeout', 'Give up after (seconds)', 'number', { default: 600 }),
+    ],
+    outputs: [{ key: 'files', label: 'Saved files', kind: 'files' }, { key: 'file', label: 'First saved file', kind: 'file' }, { key: 'folder', label: 'Folder', kind: 'folder' }, { key: 'values', label: 'Headline numbers by card', kind: 'object' }, { key: 'table', label: 'Headline numbers as a table', kind: 'table' }, { key: 'sources', label: 'Sources after refreshing', kind: 'table' }],
+  },
+
   // ───────── files
   'folder.make': {
     group: 'files', label: 'Make a folder', icon: 'folderPlus', summary: 'Create a folder, e.g. one named after the week.',

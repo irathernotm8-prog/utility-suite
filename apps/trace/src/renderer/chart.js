@@ -17,6 +17,17 @@
       this.hl = null; // scenario highlight
       this.build(host);
       this.render({ fit: true });
+      // steps that show a live number from Datum (sent by Datum's "Map it in Trace") refresh once a minute
+      if (this.c.nodes.some((n) => n.live)) { this.liveTick(); this.liveTimer = setInterval(() => this.liveTick(), 60000); }
+    }
+    async liveTick() {
+      const nodes = this.c.nodes.filter((n) => n.live && n.live.app === 'datum');
+      if (!nodes.length || !api.datumValues) return;
+      let r; try { r = await api.datumValues(nodes.map((n) => n.live)); } catch (_) { return; }
+      if (this.gone || !r || !r.online) return; // Datum closed: keep the last numbers
+      let changed = false;
+      nodes.forEach((n, i) => { const v = r.values[i]; const sub = v && v.ok ? v.value : n.sub; if (sub !== n.sub) { n.sub = sub; changed = true; } });
+      if (changed) { this.keys.clear(); this.render({ animate: false }); }
     }
     get pid() { return this.app.project.id; }
     get V() { return this.c.orientation !== 'horizontal'; }
@@ -77,7 +88,7 @@
       this.ro.observe(this.canvas);
       this.renderInspector();
     }
-    destroy() { this.stopAuto(); this.ro.disconnect(); if (this.anim) this.anim.stop(); if (this.camAnim) this.camAnim.stop(); this.root.remove(); }
+    destroy() { this.gone = true; clearInterval(this.liveTimer); this.stopAuto(); this.ro.disconnect(); if (this.anim) this.anim.stop(); if (this.camAnim) this.camAnim.stop(); this.root.remove(); }
 
     // ---------------------------------------------------------------- mutations
     mut(fn, key, opts = {}) {

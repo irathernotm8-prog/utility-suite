@@ -599,6 +599,17 @@ const xlPrefix = (f) => String(f).replace(XLFN_RE, (m, fn) => (fn ? '_xlfn.' + f
 async function writeXlsx(sheet, ex) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Datum';
+  fillWorksheet(wb, sheet, ex);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+// several Datum sheets in one workbook (formulas may point between them by tab name)
+async function writeWorkbook(sheets) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Datum';
+  for (const sh of sheets) fillWorksheet(wb, sh, null);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+function fillWorksheet(wb, sheet, ex) {
   const ws = wb.addWorksheet(sheet.name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet1');
   const values = (ex && ex.values) || [];
   const cells = sheet.cells || [];
@@ -667,7 +678,21 @@ async function writeXlsx(sheet, ex) {
     if (out && rule.range) ws.addConditionalFormatting({ ref: rule.range, rules: [out] });
   });
   if (sheet.frozen) ws.views = [{ state: 'frozen', ySplit: sheet.frozen }];
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  return ws;
+}
+
+// a deck of full-slide pictures (a dashboard laid out on 16:9 pages), with each slide's title as hidden alt text
+async function writeImageDeck(images, title) {
+  const pres = new PptxGenJS();
+  pres.layout = 'LAYOUT_WIDE';
+  pres.author = 'Datum';
+  pres.title = title || 'Dashboard';
+  images.forEach((img, i) => {
+    const slide = pres.addSlide();
+    slide.background = { color: 'FFFFFF' };
+    slide.addImage({ data: img, x: 0, y: 0, w: 13.333, h: 7.5, altText: `${title || 'Dashboard'} - page ${i + 1}` });
+  });
+  return Buffer.from(await pres.write({ outputType: 'nodebuffer' }));
 }
 
 // ============================================================ EXPORT: PPTX
@@ -963,4 +988,4 @@ async function writeDocx(html, brand = {}) {
   return Packer.toBuffer(doc);
 }
 
-module.exports = { importFile, isSupported, imageToDataUrl, writeXlsx, writePptx, writeDocx, parseDelimited };
+module.exports = { importFile, isSupported, imageToDataUrl, writeXlsx, writeWorkbook, writeImageDeck, writePptx, writeDocx, parseDelimited };

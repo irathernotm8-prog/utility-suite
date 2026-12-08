@@ -22,6 +22,7 @@
   };
 
   // ---- the period line: "Sign-up date: Sep 1 - Oct 11, 2026 · Market: Atlanta · 1,204 rows · Updated 11/16/2026"
+  E.feeds = (sheet) => (sheet.sources || []).map((id) => D.sheet(id)).filter((s) => s && s.feed);
   E.subtitle = (sheet, t) => {
     const parts = [];
     const r = E.activeRange(sheet, t);
@@ -31,7 +32,9 @@
     for (const [c, l] of Object.entries(E.filtersOf(sheet).vals || {})) if (l && l.length && t.byName[c]) parts.push(`${label(t.byName[c])}: ${l.length > 3 ? l.length + ' selected' : l.join(', ')}`);
     let n = 0; try { n = E.rows(sheet, t).length; } catch { n = t.rows.length; }
     parts.push(`${n.toLocaleString()} rows`);
-    parts.push(`Updated ${new Date().toLocaleDateString()}`);
+    // when the data itself last came in (sources), else today
+    const fed = E.feeds(sheet).map((s) => D.sources.lastOk(s.feed)).filter(Boolean);
+    parts.push(fed.length ? `Data as of ${new Date(Math.min(...fed)).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : `Updated ${new Date().toLocaleDateString()}`);
     return parts.join(' · ');
   };
 
@@ -51,15 +54,24 @@
     const end = nextKey(lastK, b) - DAY;
     const prevK = E.bucketKey(lastK - DAY, b);
     const len = (end - lastK) / DAY + 1, covered = Math.round((E.bucketKey(maxD, 'day') - lastK) / DAY) + 1;
-    const partial = len - covered >= Math.max(2, Math.ceil(len * 0.1));
+    // data that comes one row per week (or month) - dated on the week's first day - is complete, not "1 day in"
+    const days = [...new Set((all.length ? all : rows).map((r) => r[dc.name]).filter((v) => v != null).map((v) => E.bucketKey(v, 'day')))].sort((x, y) => x - y);
+    let step = Infinity;
+    for (let i = 1; i < days.length; i++) step = Math.min(step, (days[i] - days[i - 1]) / DAY);
+    const coarse = days.length > 1 && step >= len * 0.8;
+    const partial = !coarse && len - covered >= Math.max(2, Math.ceil(len * 0.1));
     const cur = rows.filter((r) => r[dc.name] != null && E.bucketKey(r[dc.name], b) === lastK);
     const limit = partial ? prevK + (covered - 1) * DAY + DAY - 1 : Infinity;
     // the previous period comes from the same filters except the date range (it may sit outside it)
     let base = rows;
     try { base = E.where(E.rows(sheet, t, { range: null }), w); } catch { /* use rows */ }
-    const prev = base.filter((r) => r[dc.name] != null && E.bucketKey(r[dc.name], b) === prevK && r[dc.name] <= limit);
+    let prev = base.filter((r) => r[dc.name] != null && E.bucketKey(r[dc.name], b) === prevK && r[dc.name] <= limit);
+    // the first period only partly in the data (records start mid-week): no fair comparison with it
+    const firstK = days.length ? E.bucketKey(days[0], b) : null;
+    const firstPartial = !coarse && days.length > 1 && Math.round((days[0] - firstK) / DAY) >= Math.max(2, Math.ceil(len * 0.1));
+    if (firstPartial && prevK === firstK && !partial) prev = null;
     const L = E.bucketLabel(lastK, b), P = E.bucketLabel(prevK, b);
-    return { cur, prev, bucket: b, unit: UNIT[b], partial, days: covered, label: partial ? `${L} so far (${covered} days)` : `Latest ${UNIT[b]} (${L})`, prevLabel: partial ? `the same days of ${P}` : P, curName: L, prevName: P, through: maxD };
+    return { cur, prev, bucket: b, unit: UNIT[b], partial, days: covered, label: partial ? `${L} so far (${covered} days)` : `Latest ${UNIT[b]} (${L})`, prevLabel: partial ? `the same days of ${P}` : P, curName: L, prevName: P, through: maxD, firstPartial };
   };
 
   // ---- columns worth breaking things down by (well filled, a handful to a few dozen values, not names/emails)
@@ -99,8 +111,9 @@
       const L = E.latest(sheet, t, rows, { ...w, dateCol: dc.name });
       if (gs.length >= 3 && L) {
         const vals = gs.map((g) => agg(g.rows));
-        const complete = L.partial ? gs.slice(0, -1) : gs;
-        const cv = L.partial ? vals.slice(0, -1) : vals;
+        const lo = L.firstPartial ? 1 : 0;
+        const complete = (L.partial ? gs.slice(0, -1) : gs).slice(lo);
+        const cv = (L.partial ? vals.slice(0, -1) : vals).slice(lo);
         if (L.partial) {
           const a = agg(L.cur), pv = agg(L.prev);
           out.push(`So far this ${L.unit} (${esc(L.curName)}, through ${E.fmtDate(L.through)}): ${B(fv(a))}${pv ? `, ${a >= pv ? 'up' : 'down'} ${pct(Math.abs((a - pv) / pv))} on the same ${L.days} days of ${esc(L.prevName)} (${fv(pv)})` : ''}.`);

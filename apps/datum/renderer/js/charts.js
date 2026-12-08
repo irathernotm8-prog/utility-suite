@@ -81,6 +81,29 @@
     }
     if (e.colorEach && series.length === 1) cfg.options.plugins.legend.display = false;
     if (e.showValues) cfg.plugins.push(valueLabels(fs, t, e.valueFormat));
+    // a goal / target line across the value axis
+    if (e.goal != null && isFinite(e.goal) && !round) {
+      const ax = t === 'hbar' ? cfg.options.scales.x : cfg.options.scales.y;
+      ax.suggestedMax = e.goal * 1.08;
+      cfg.plugins.push({ id: 'goal', afterDatasetsDraw(ch) {
+        const sc = ch.scales[t === 'hbar' ? 'x' : 'y']; if (!sc) return;
+        const p = sc.getPixelForValue(e.goal), a = ch.chartArea, c = ch.ctx;
+        c.save(); c.setLineDash([6 * scale, 4 * scale]); c.strokeStyle = e.goalColor || '#F59E0B'; c.lineWidth = Math.max(1.5, 2 * scale);
+        c.beginPath(); if (t === 'hbar') { c.moveTo(p, a.top); c.lineTo(p, a.bottom); } else { c.moveTo(a.left, p); c.lineTo(a.right, p); } c.stroke();
+        c.setLineDash([]); c.fillStyle = e.goalColor || '#B45309'; c.font = `600 ${fs}px 'Inter Variable', Inter, sans-serif`;
+        const txt = `${e.goalLabel || 'Target'} ${D.f.format(e.goal, e.valueFormat && e.valueFormat !== 'int' ? e.valueFormat : Math.abs(e.goal) >= 1000 ? 'compact' : null)}`;
+        if (t === 'hbar') { c.textAlign = 'left'; c.fillText(txt, Math.min(p + 4, a.right - c.measureText(txt).width), a.top + fs); } else { c.textAlign = 'right'; c.fillText(txt, a.right, p - 4); }
+        c.restore();
+      } });
+    }
+    // dark dashboards: light text and faint grid lines
+    if (e.dark) {
+      const tc = '#B3BFD8', gc = 'rgba(255,255,255,.08)';
+      for (const ax of Object.values(cfg.options.scales || {})) { ax.ticks = { ...(ax.ticks || {}), color: tc }; if (ax.grid && ax.grid.display !== false) ax.grid = { ...ax.grid, color: gc }; if (ax.title) ax.title.color = tc; }
+      cfg.options.plugins.legend.labels.color = tc;
+      if (round) datasets.forEach((d) => { d.borderColor = e.cardColor || '#121A2E'; });
+      cfg.options.color = tc;
+    }
     if (e.showValues && t === 'hbar') cfg.options.layout.padding = { top: Math.round(8 * scale), bottom: Math.round(8 * scale), left: Math.round(8 * scale), right: Math.round(46 * scale) };
     return cfg;
   };

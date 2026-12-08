@@ -27,7 +27,28 @@ contextBridge.exposeInMainWorld('native', {
   exportPdf: (html, filePath) => invoke('export:pdf', { html, filePath }),
   exportSheet: (payload) => invoke('export:sheet', payload),
   renderPng: (html, w, h) => invoke('render:png', { html, w, h }),
+  writeText: (filePath, text) => invoke('export:text', { filePath, text }),
+  writeWorkbook: (filePath, sheets) => invoke('export:workbook', { filePath, sheets }),
+  writeImageDeck: (filePath, images, title) => invoke('export:image-deck', { filePath, images, title }),
   pathForFile: (file) => webUtils.getPathForFile(file),
+  // Sources: web links, APIs, Lumen, keys, and the data library of snapshots
+  sources: {
+    fetch: (src) => invoke('source:fetch', src),
+    lumenInfo: () => invoke('source:lumen-info'),
+    keys: () => invoke('source:keys'),
+    setKey: (name, value) => invoke('source:set-key', name, value),
+    librarySettings: () => invoke('library:settings'),
+    setLibrary: (patch) => invoke('library:set', patch),
+    snapshot: (id, name, table, meta) => invoke('library:snapshot', id, name, table, meta),
+    history: (id) => invoke('library:list', id),
+    readSnapshot: (id, file) => invoke('library:read', id, file),
+    revealLibrary: (id) => invoke('library:reveal', id)
+  },
+  // the Utility Suite link (Cadence, Trace)
+  suite: {
+    call: (appName, fn, args) => invoke('suite:call', appName, fn, args),
+    status: (appName) => invoke('suite:status', appName)
+  },
   // AI: tool calls from Claude / Codex / the in-app assistant, and their settings
   agent: {
     ready: () => ipcRenderer.send('agent:ready'),

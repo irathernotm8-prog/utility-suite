@@ -35,7 +35,7 @@
   const plain = (html) => String(html || '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
 
   // ---- what an AI may set on a widget
-  const WFIELDS = ['title', 'metric', 'how', 'by', 'bucket', 'chartType', 'metric2', 'split', 'top', 'sort', 'showValues', 'showAs', 'compare', 'span', 'leader', 'mode', 'metrics', 'columns', 'col', 'where', 'max', 'text', 'size', 'bullets', 'align', 'colors', 'x', 'y', 'w', 'h', 'sortBy'];
+  const WFIELDS = ['target', 'goal', 'goalLabel', 'fmt', 'dec', 'note', 'lowerBetter', 'title', 'metric', 'how', 'by', 'bucket', 'chartType', 'metric2', 'split', 'top', 'sort', 'showValues', 'showAs', 'compare', 'span', 'leader', 'mode', 'metrics', 'columns', 'col', 'where', 'max', 'text', 'size', 'bullets', 'align', 'colors', 'x', 'y', 'w', 'h', 'sortBy'];
   function applyFields(w, a, t) {
     for (const k of WFIELDS) {
       if (!(k in a)) continue;
@@ -88,9 +88,10 @@
     return ok({
       project: { name: p.name, folder: p.dir || null, saved: !!p.dir && !D.state.dirty, unsavedChanges: !!D.state.dirty },
       open: a ? { id: a.id, name: a.name, type: typeName(a.type), selection: a.type === 'data' && v && v.selRange ? v.selRange(true) : undefined } : null,
+      sources: D.sources.list().map((s) => D.sources.describe(s)),
       sheets: p.sheets.map((s) => {
         const o = { id: s.id, name: s.name, type: typeName(s.type) };
-        if (s.type === 'data') { o.range = usedRange(s); if (s.dataset) o.dataSet = true; if (s.calcOf) o.helperFor = (D.sheet(s.calcOf) || {}).name; }
+        if (s.type === 'data') { o.range = usedRange(s); if (s.feed) o.source = { kind: s.feed.kind, lastRun: s.feed.builtAt || s.feed.lastRun || null }; if (s.calcOf) o.helperFor = (D.sheet(s.calcOf) || {}).name; }
         if (s.type === 'dash') { o.widgets = (s.widgets || []).length; o.sources = (s.sources || []).map((id) => (D.sheet(id) || {}).name).filter(Boolean); }
         if (s.type === 'slide') o.slides = s.slides.length;
         return o;
@@ -276,7 +277,9 @@
     const s = dashOf(a.dashboard);
     if (a.name && a.name !== s.name) { need(!D.project().sheets.some((x) => x !== s && x.name.toLowerCase() === a.name.toLowerCase()), `A sheet is already called "${a.name}"`); s.name = a.name; }
     if (a.title != null || a.show_title != null) { s.header = { ...(s.header || {}), ...(a.title != null ? { title: a.title } : {}), show: a.show_title != null ? !!a.show_title : (s.header && s.header.show) || a.title != null }; }
-    if (a.pdf_size || a.pdf_orient) { need(!a.pdf_size || ['letter', 'a4', 'legal', 'tabloid', 'a3', 'fit'].includes(a.pdf_size), 'pdf_size: letter, a4, legal, tabloid, a3 or fit'); s.pdf = { size: 'letter', orient: 'landscape', ...(s.pdf || {}), ...(a.pdf_size ? { size: a.pdf_size } : {}), ...(a.pdf_orient ? { orient: a.pdf_orient === 'portrait' ? 'portrait' : 'landscape' } : {}) }; }
+    if (a.theme || a.cards || a.density) s.theme = { ...E().theme(s), ...(a.theme ? { mode: ['light', 'dark', 'brand'].includes(a.theme) ? a.theme : 'light' } : {}), ...(a.cards ? { cards: a.cards } : {}), ...(a.density ? { density: a.density } : {}) };
+    if (a.pdf_cover != null) s.pdf = { size: 'letter', orient: 'landscape', ...(s.pdf || {}), cover: !!a.pdf_cover };
+    if (a.pdf_size || a.pdf_orient) { need(!a.pdf_size || ['letter', 'a4', 'legal', 'tabloid', 'a3', 'slides', 'fit'].includes(a.pdf_size), 'pdf_size: letter, a4, legal, tabloid, a3, slides or fit'); s.pdf = { size: 'letter', orient: 'landscape', ...(s.pdf || {}), ...(a.pdf_size ? { size: a.pdf_size } : {}), ...(a.pdf_orient ? { orient: a.pdf_orient === 'portrait' ? 'portrait' : 'landscape' } : {}) }; }
     if (a.sources) s.sources = a.sources.map((x) => dataOf(x).id);
     if (a.tidy) E().compact(s.widgets || []);
     done(s);
@@ -296,7 +299,8 @@
     done(s);
     return ok({ filters: f, showing: `${E().rows(s, t).length} of ${t.rows.length} rows`, subtitle: E().subtitle(s, t) });
   };
-  T.dashboard_data = ({ dashboard, widget }) => {
+  T.dashboard_data = ({ dashboard, widget, project: want }) => {
+    if (want) { const p = project(); need(p.dir && p.dir.replace(/[\\/]+$/, '') === String(want).replace(/[\\/]+$/, ''), `Datum has “${p.name}” open, not ${String(want).split(/[\\/]/).pop()}`); }
     const s = dashOf(dashboard); const t = tableOf(s);
     const list = (s.widgets || []).filter((w) => !widget || w.id === widget).sort((a, b) => a.y - b.y || a.x - b.x);
     need(list.length, widget ? `No widget "${widget}"` : 'The dashboard is empty');
@@ -332,6 +336,96 @@
     const fp = path || `${(p.dir || __downloads).replace(/[\\/]$/, '')}${sep}${s.name.replace(/[\\/:*?"<>|]+/g, '-')}.pdf`;
     await D.io.exportSheet(s, 'pdf', { filePath: fp });
     return ok({ saved: fp });
+  };
+
+  // ---- sources
+  T.list_sources = () => ok({ sources: D.sources.list().map((s) => D.sources.describe(s)), note: D.sources.list().length ? undefined : 'No sources yet: add_source' });
+  T.add_source = async (a) => {
+    project();
+    const kind = a.kind;
+    need(['url', 'api', 'lumen', 'folder', 'files'].includes(kind), 'kind: url, api, lumen, folder or files');
+    if (kind === 'folder' || kind === 'files') {
+      need(kind === 'folder' ? a.folder : (a.paths || []).length, kind === 'folder' ? 'Give folder' : 'Give paths');
+      const s = await D.dataset.auto(kind === 'folder' ? { mode: 'folder', dir: a.folder, recursive: !!a.subfolders } : { mode: 'files', paths: a.paths }, { name: a.name, board: !!a.dashboard });
+      if (a.schedule === 'off') { s.feed.schedule = 'off'; s.feed.auto = false; }
+      return ok({ created: D.sources.describe(s) });
+    }
+    if (kind !== 'lumen') need(a.url, 'Give url');
+    const f = { id: D.uid(), kind, url: a.url, format: a.format || 'auto', recordsPath: a.records_path || '', headers: a.headers || {}, query: a.query || {}, method: (a.method || 'GET').toUpperCase(), body: a.body || '', paging: a.paging || { mode: 'none' }, fields: a.fields || [],
+      workspace: a.workspace, what: a.what || 'campaigns', days: a.days || 90, sources: a.platforms || [],
+      schedule: a.schedule || (kind === 'lumen' ? 'open' : '1h'), day: a.day == null ? 1 : a.day, at: a.at || '08:00', mode: a.mode === 'append' ? 'append' : 'replace', history: a.history !== false };
+    const s = D.app.addSheet('data', { activate: false, name: D.uniqueSheetName(a.name || (kind === 'lumen' ? 'Ads' : 'Data')) });
+    s.feed = f;
+    const okd = await D.sources.refresh(s, { quiet: true });
+    if (!okd) { const why = f.lastError; D.project().sheets.splice(D.project().sheets.indexOf(s), 1); D.commit(); throw new Oops(`Couldn’t get data: ${why}`); }
+    if (a.dashboard) D.sheetTypes.dash.createFor([s.id], `${s.name} Dashboard`);
+    show(s);
+    return ok({ created: D.sources.describe(s), columns: f.columns });
+  };
+  T.refresh_sources = async ({ sheets }) => {
+    const list = sheets && sheets.length ? sheets.map((x) => find(x, ['data'])).filter((s) => s.feed) : D.sources.list();
+    need(list.length, 'No sources to refresh');
+    for (const s of list) await D.sources.refresh(s, { quiet: true });
+    return ok({ refreshed: list.map((s) => D.sources.describe(s)) });
+  };
+  T.source_history = async ({ sheet, compare }) => {
+    const s = find(sheet, ['data']); need(s.feed, `“${s.name}” has no source`);
+    const h0 = await N().sources.history(s.feed.id);
+    const out = { sheet: s.name, folder: h0.dir, snapshots: h0.snapshots.slice(0, 50).map((x) => ({ file: x.file, at: new Date(x.at).toISOString() })) };
+    if (compare != null && h0.snapshots.length > 1) {
+      const i = Math.max(1, Math.min(h0.snapshots.length - 1, +compare || 1));
+      const [a0, b0] = await Promise.all([N().sources.readSnapshot(s.feed.id, h0.snapshots[i].file), N().sources.readSnapshot(s.feed.id, h0.snapshots[0].file)]);
+      out.compared = { then: out.snapshots[i].at, now: out.snapshots[0].at, ...D.sources.compare(a0, b0) };
+    }
+    return ok(out);
+  };
+  T.append_rows = ({ sheet, header, rows, mode }) => {
+    need(Array.isArray(rows), 'rows must be a list of rows');
+    let s = null; try { s = find(sheet, ['data']); } catch { s = null; }
+    if (!s) { need(sheet && header, 'New sheet: give its name and header'); s = D.app.addSheet('data', { activate: false, name: D.uniqueSheetName(sheet) }); s.cells[0] = header.map(String).concat(Array(Math.max(0, s.cells[0].length - header.length)).fill('')); }
+    const head = (s.cells[0] || []).map((v) => String(v || '').trim());
+    const map = header ? header.map((h0) => head.findIndex((x) => x.toLowerCase() === String(h0).trim().toLowerCase())) : null;
+    // columns the sheet doesn't have yet go after its last header
+    if (map) header.forEach((h0, k) => { if (map[k] < 0) { let c = head.length; while (c > 0 && !head[c - 1]) c--; head[c] = String(h0); while (s.cells[0].length <= c) s.cells[0].push(''); s.cells[0][c] = String(h0); map[k] = c; } });
+    const r0 = mode === 'replace' ? 1 : Math.max(1, D.f.usedRows(s));
+    if (mode === 'replace') for (let r = 1; r < s.cells.length; r++) s.cells[r] = s.cells[r].map(() => '');
+    const width = Math.max(s.cells[0].length, ...(map || [rows[0] ? rows[0].length - 1 : 0]).map((x) => x + 1));
+    while (s.cells.length < r0 + rows.length + 20) s.cells.push(Array(width).fill(''));
+    s.cells.forEach((row) => { while (row.length < width) row.push(''); });
+    rows.forEach((row, i) => row.forEach((v, k) => { const c = map ? map[k] : k; if (c >= 0) s.cells[r0 + i][c] = v == null ? '' : String(v); }));
+    done(s);
+    return ok(`${mode === 'replace' ? 'Replaced the rows of' : 'Added ' + rows.length + ' rows to'} “${s.name}” (${Math.max(0, D.f.usedRows(s) - 1)} rows now)`);
+  };
+
+  // ---- sharing
+  T.export_dashboard = async ({ dashboard, format = 'pdf', path, all_dashboards, all_columns, __downloads }) => {
+    const s = dashOf(dashboard);
+    const ext = { pdf: 'pdf', html: 'html', web: 'html', xlsx: 'xlsx', excel: 'xlsx', pptx: 'pptx', powerpoint: 'pptx' }[String(format).toLowerCase()];
+    need(ext, 'format: pdf, html, xlsx or pptx');
+    const p = D.project();
+    const sep = /\\/.test(p.dir || __downloads || '') ? '\\' : '/';
+    const fp = path || `${(p.dir || __downloads).replace(/[\\/]$/, '')}${sep}${((s.header && s.header.title) || s.name).replace(/[\\/:*?"<>|]+/g, '-')}.${ext}`;
+    if (ext === 'pdf') await D.io.exportSheet(s, 'pdf', { filePath: fp });
+    if (ext === 'html') await N().writeText(fp, await D.share.html(all_dashboards ? p.sheets.filter((x) => x.type === 'dash') : [s], { allColumns: !!all_columns }));
+    if (ext === 'xlsx') await N().writeWorkbook(fp, D.share.workbook(s).sheets);
+    if (ext === 'pptx') await N().writeImageDeck(fp, await D.share.pptxPages(s), (s.header && s.header.title) || s.name);
+    return ok({ saved: fp, format: ext, columnsIncluded: ext === 'html' && !all_columns ? [...D.share.usedColumns(s)] : undefined });
+  };
+
+  // ---- the rest of the suite
+  T.lineage = () => ok(D.suite.lineage());
+  T.send_to_trace = async ({ kind = 'map', dashboard }) => {
+    const r = kind === 'guide' ? await D.suite.guide(dashOf(dashboard)) : await D.suite.mapInTrace();
+    return ok({ sent: kind, trace: r });
+  };
+  T.schedule_with_cadence = async (a) => {
+    const s = dashOf(a.dashboard); const p = project();
+    need(p.dir, 'Save the project first (save_project), so Cadence knows where it lives');
+    const o = { every: a.every || 'week', day: a.day == null ? 1 : +a.day, time: a.time || '08:00', refresh: a.refresh !== false, notify: a.notify !== false, weekFolder: a.week_folder !== false, folder: a.folder || `~/Documents/Datum Exports/${s.name.replace(/[\\/:*?"<>|]+/g, '-')}` };
+    for (const f of a.formats || ['pdf', 'html']) o[f === 'web' ? 'html' : f] = true;
+    const r = await N().suite.call('Cadence', 'run', ['create_automation', { automation: D.suite.automation(s, o) }]);
+    if (r.isError) throw new Oops(r.content.map((c) => c.text).join(' '));
+    return ok(JSON.parse(r.content[0].text));
   };
 
   // ===================================================================================== wiring
