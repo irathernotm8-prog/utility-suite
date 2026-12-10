@@ -166,16 +166,93 @@ function isProtected(a) {
  */
 function captureApps(snapshot, { include = null, keepMinimized = true } = {}) {
   const byApp = new Map();
+  const groups = groupIndex(findGroups(snapshot.windows, snapshot.displays));
   for (const w of snapshot.windows) {
     if (isProtected(w.app)) continue;
     const k = appKey(w.app);
     if (include && !include.has(k)) continue;
     if (w.state === 'minimized' && !keepMinimized) continue;
     if (!byApp.has(k)) byApp.set(k, { id: uid('a'), name: w.app.name, bundleId: w.app.bundleId || null, path: w.app.path || null, aumid: w.app.aumid || null, launch: true, args: '', open: [], windows: [] });
-    const d = displayForRect(w.bounds, snapshot.displays);
-    byApp.get(k).windows.push({ id: uid('w'), title: w.title || '', match: 'auto', display: d.id, frac: toFrac(w.bounds, d), state: w.state || 'normal' });
+    const d = (w.space && snapshot.displays.find((x) => x.id === w.space.display)) || displayForRect(w.bounds, snapshot.displays);
+    const rule = { id: uid('w'), title: w.title || '', match: 'auto', display: d.id, frac: toFrac(w.bounds, d), state: w.state || 'normal' };
+    if (w.space && (w.space.n || w.space.full)) rule.space = { n: w.space.n || null, full: !!w.space.full, after: w.space.after || null };
+    const g = groups.get(w.id);
+    if (g) {
+      rule.group = { id: g.id, kind: g.kind, pos: g.pos, ratio: g.ratio };
+      rule.frac = groupFrac(g, rule.frac);
+      if (g.kind === 'split') rule.state = 'fullscreen';
+    }
+    byApp.get(k).windows.push(rule);
   }
   return [...byApp.values()];
+}
+
+// ---------------------------------------------------------------- windows that belong together
+/**
+ * Windows that are joined: a macOS Split View (two windows sharing one full-screen space, reported by the platform
+ * as `tile`), or two ordinary windows snapped side by side (or one above the other) that share an edge and together
+ * fill a display's work area. Returns [{ id, kind: 'split'|'side', axis: 'x'|'y', members: [{ id, pos, ratio }] }].
+ */
+function findGroups(windows, displays) {
+  const out = []; const used = new Set();
+  const bySpace = new Map();
+  for (const w of windows) if (w.tile && w.tile.count >= 2) { if (!bySpace.has(w.tile.space)) bySpace.set(w.tile.space, []); bySpace.get(w.tile.space).push(w); }
+  for (const [sp, ws] of bySpace) {
+    if (ws.length < 2) continue;
+    ws.sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y);
+    const total = ws.reduce((s, w) => s + w.bounds.width, 0) || 1;
+    out.push({ id: 'split-' + sp, kind: 'split', axis: 'x', members: ws.map((w, i) => ({ id: w.id, pos: i === 0 ? 'left' : i === ws.length - 1 ? 'right' : 'middle', ratio: Math.round((w.bounds.width / total) * 1000) / 1000 })) });
+    for (const w of ws) used.add(w.id);
+  }
+  const cand = windows.filter((w) => !used.has(w.id) && (w.state || 'normal') === 'normal' && !w.hidden && !w.away && w.bounds);
+  const pairs = [];
+  const tol = 28;
+  for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) {
+    const a = cand[i], b = cand[j];
+    if (a.space && b.space && a.space.id !== b.space.id) continue;
+    const d = displayForRect(a.bounds, displays); if (!d || displayForRect(b.bounds, displays) !== d) continue;
+    const wa = d.workArea;
+    for (const axis of ['x', 'y']) {
+      const P1 = axis === 'x' ? 'x' : 'y', S1 = axis === 'x' ? 'width' : 'height', P2 = axis === 'x' ? 'y' : 'x', S2 = axis === 'x' ? 'height' : 'width';
+      const [f, s] = a.bounds[P1] <= b.bounds[P1] ? [a, b] : [b, a];
+      const gap = s.bounds[P1] - (f.bounds[P1] + f.bounds[S1]);
+      if (Math.abs(gap) > tol) continue;
+      if (Math.abs(f.bounds[P2] - s.bounds[P2]) > tol || Math.abs(f.bounds[S2] - s.bounds[S2]) > tol) continue;
+      if (Math.min(f.bounds[S2], s.bounds[S2]) < 0.8 * wa[S2]) continue;
+      const span = s.bounds[P1] + s.bounds[S1] - f.bounds[P1];
+      if (span < 0.9 * wa[S1]) continue;
+      pairs.push({ f, s, axis, wa, score: Math.abs(gap) + Math.abs(span - wa[S1]) / 10 });
+    }
+  }
+  pairs.sort((p, q) => p.score - q.score);
+  for (const p of pairs) {
+    if (used.has(p.f.id) || used.has(p.s.id)) continue;
+    used.add(p.f.id); used.add(p.s.id);
+    const S1 = p.axis === 'x' ? 'width' : 'height';
+    const r = Math.round((p.f.bounds[S1] / (p.f.bounds[S1] + p.s.bounds[S1])) * 1000) / 1000;
+    out.push({ id: 'side-' + uid(), kind: 'side', axis: p.axis, members: [{ id: p.f.id, pos: p.axis === 'x' ? 'left' : 'top', ratio: r }, { id: p.s.id, pos: p.axis === 'x' ? 'right' : 'bottom', ratio: Math.round((1 - r) * 1000) / 1000 }] });
+  }
+  return out;
+}
+/** windowId -> { id, kind, axis, pos, ratio } */
+function groupIndex(groups) {
+  const m = new Map();
+  for (const g of groups) for (const x of g.members) m.set(x.id, { id: g.id, kind: g.kind, axis: g.axis, pos: x.pos, ratio: x.ratio });
+  return m;
+}
+/** The exact half (or split) a grouped window should fill, so the two always meet with no gap. */
+function groupFrac(g, frac) {
+  const first = g.pos === 'left' || g.pos === 'top';
+  const r = first ? g.ratio : 1 - g.ratio;
+  if ((g.axis || 'x') === 'x') return { x: first ? 0 : r, y: 0, w: first ? r : 1 - r, h: 1 };
+  return { x: 0, y: first ? 0 : r, w: 1, h: first ? r : 1 - r };
+}
+
+/** Desktops per display at capture time: { [displayId]: { count, home } } (Mac only; {} elsewhere). */
+function captureDesktops(snapshot) {
+  const out = {};
+  for (const d of (snapshot.spaces || [])) out[d.display] = { count: d.spaces.filter((s) => s.kind === 'desktop').length, home: (d.spaces.find((s) => s.id === d.current) || {}).n || 1 };
+  return out;
 }
 
 /** Displays a scene actually uses (so a scene captured on 3 screens remembers all 3). */
@@ -203,7 +280,7 @@ function planSwitch(scene, snapshot, { running = [], keep = [] } = {}) {
   for (const a of scene.apps || []) {
     for (const r of a.windows || []) {
       const d = map[r.display] || snapshot.displays.find((x) => x.primary) || snapshot.displays[0];
-      const full = r.state === 'maximized' || r.state === 'fullscreen';
+      const full = (r.state === 'maximized' || r.state === 'fullscreen') && !(r.group && r.group.kind === 'split');
       placements.push({ app: a, rule: r, display: d, rect: full ? { ...d.workArea } : fromFrac(r.frac, d) });
     }
   }
@@ -284,6 +361,6 @@ function prettyAccel(a, platform) {
 
 module.exports = {
   uid, clamp, describeDisplay, displayKey, matchDisplays, displayForRect, toFrac, fromFrac,
-  appKey, sameApp, baseName, titleScore, matchWindows, isProtected, captureApps, captureDisplays, planSwitch,
+  appKey, sameApp, baseName, titleScore, matchWindows, isProtected, captureApps, captureDisplays, captureDesktops, findGroups, groupIndex, groupFrac, planSwitch,
   ZONES, autoZones, scheduleDue, scheduleStamp, displayTriggerMatches, accelFromKey, prettyAccel
 };

@@ -13,6 +13,7 @@ Part of the Utility Package. Electron 44, Mac and Windows, no native modules.
   - **System** — leave / hide / quit everything else, volume, sound on/muted, light/dark, wallpaper, keep the screen awake.
   - **Actions** — run a Shortcut (Mac), a command, or wait, in order.
   - **Triggers** — display connected/disconnected, time of day on chosen days, an app opening; switch right away or ask first.
+- **Desktops and Split View (Mac)**: a captured scene remembers which desktop each window was on, full-screen apps, and pairs: two windows in a macOS Split View, or two windows snapped half and half. Switching adds desktops if needed, moves windows to their desktops in order, rebuilds Split Views, and returns each display to the desktop it was showing. The editor has a strip for each desktop and a **Pair…** button. Side-by-side pairs work on Windows too.
 - **Switching** shows each step live (read windows, hide/quit others, open apps, wait for windows, place them, system, actions) and keeps the screen awake for scenes that ask. **Restore previous** puts things back as they were before the last switch and closes what that scene opened.
 - **Desktop page** — what's on your screens right now. Click a window to snap it, drag it on the drawing to move the real one, tidy a display into a grid, or save it all as a scene.
 - **Quick switcher** (default ⌃⌥Space / Ctrl+Alt+Space) — a small picker over anything: type, arrows, Enter or 1–9. When a shortcut or trigger fires while Scene is in the background, the same panel shows the switch's progress.
@@ -35,6 +36,9 @@ Part of the Utility Package. Electron 44, Mac and Windows, no native modules.
 | Wallpaper | System Events, every desktop | `SystemParametersInfo(SPI_SETDESKWALLPAPER)` |
 | Actions | `shortcuts run`, `zsh -lc` | `cmd /c` |
 | Keep awake | Electron `powerSaveBlocker` | same |
+| Desktops, full-screen spaces, Split View tiles | private `CGSCopyManagedDisplaySpaces` / `CGSCopySpacesForWindows` via JXA (`SPACES_JXA`) | not read (Windows desktops have no public way to move windows) |
+| Moving windows between desktops | `CGSMoveWindowsToManagedSpace`, then a Mission Control drag | n/a |
+| Split View | Window › Full Screen Tile › Left of Screen, then a click in the chooser | side by side halves |
 
 Window positions are saved as fractions of a display's work area plus which display, so a layout survives resolution changes. When a saved display isn't there, `matchDisplays` tries the same id, then name + size, name, built-in, size, then left-to-right order; anything left goes to the main display (the switch says so).
 
@@ -45,14 +49,15 @@ src/main.js            window, tray / menu bar, quick switcher, IPC, hotkeys, tr
 src/store.js           scenes.json, settings.json, state.json, history.json in app data
 src/core/plan.js       pure: displays, fractions, app identity, window matching, capture, switch plan, triggers, accelerators
 src/core/engine.js     the switch, step by step; Desktop page arrange/tidy
+src/core/spaces.js     desktops and Split View during a switch (Mac)
 src/core/templates.js  starter scenes, picks installed apps per platform
 src/platform/mac.js    System Events (JXA), open, osascript, shortcuts, ps
 src/platform/win.js    C# helper (windows + audio), Get-StartApps, reg.exe
 src/platform/demo.js   a pretend computer (two displays, a dozen apps) for Linux and the e2e test
 src/platform/run.js    run(), persistent PowerShell (same runner as Vitals)
 src/renderer/          index.html, styles.css, app.js, canvas.js (the layout drawing), switcher.html/js
-test/run.js            29 Node checks (SCENE_PWSH=/path/to/pwsh also compiles the C# helper)
-test/e2e/              run.sh drives the real window under Xvfb on the pretend computer (34 checks, screenshots in out/)
+test/run.js            38 Node checks (SCENE_PWSH=/path/to/pwsh also compiles the C# helper)
+test/e2e/              run.sh drives the real window under Xvfb on the pretend computer (41 checks, screenshots in out/)
 build/make-icon.py     regenerates icon.png and the menu-bar template images
 ```
 

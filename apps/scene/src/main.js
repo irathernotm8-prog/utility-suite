@@ -124,7 +124,7 @@ async function capture() {
 async function sceneFromCapture({ name, include, color, glyph }) {
   const snap = await capture();
   const apps = P.captureApps(snap, { include: include ? new Set(include) : null });
-  const s = { id: P.uid('s'), name: name || 'New scene', color: color || 'amber', glyph: glyph || 'spark', hotkey: '', createdAt: Date.now(), displays: P.captureDisplays(snap), apps, extras: [], others: 'leave', focusApp: apps[0] ? apps[0].id : null, system: {}, actions: [], triggers: [], triggerMode: 'auto' };
+  const s = { id: P.uid('s'), name: name || 'New scene', color: color || 'amber', glyph: glyph || 'spark', hotkey: '', createdAt: Date.now(), displays: P.captureDisplays(snap), desktops: P.captureDesktops(snap), useDesktops: true, apps, extras: [], others: 'leave', focusApp: apps[0] ? apps[0].id : null, system: {}, actions: [], triggers: [], triggerMode: 'auto' };
   return store.saveScene(s);
 }
 /** Refresh a scene's window positions from the screen, for the apps it already has (and optionally add the rest). */
@@ -135,7 +135,8 @@ async function updateFromCurrent(id, { addNew = false } = {}) {
   const apps = scene.apps.map((a) => { const c = caught.find((x) => P.sameApp(a, x)); return c ? { ...a, windows: c.windows } : a; });
   if (addNew) for (const c of caught) if (!apps.some((a) => P.sameApp(a, c))) apps.push(c);
   const ds = P.captureDisplays(snap); const old = (scene.displays || []).filter((d) => !ds.some((x) => x.id === d.id));
-  return store.saveScene({ ...scene, apps, displays: [...ds, ...old] });
+  const desktops = { ...(scene.desktops || {}), ...P.captureDesktops(snap) };
+  return store.saveScene({ ...scene, apps, displays: [...ds, ...old], desktops });
 }
 
 // ---------------------------------------------------------------- hotkeys
@@ -413,6 +414,7 @@ app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
   startLink();
   nativeTheme.themeSource = store.settings().theme;
+  if (platform.setDisplays) platform.setDisplays(displays);
   if (isWin && !DEMO) platform.setConverters({ toDip: (r) => screen.screenToDipRect(null, r), toScreen: (r) => screen.dipToScreenRect(null, r) });
   engine = new Engine({ platform, displays, openDefault, keepAwake, appIndex, settings: () => store.settings() });
   registerIpc(); menu();

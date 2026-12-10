@@ -63,7 +63,7 @@
       e.dataset.id = it.id; e.style.setProperty('--ac', it.color || '#888');
       this.place(e, it);
       const icon = it.icon ? `<img class="appic" src="${esc(it.icon)}">` : `<span class="appic ph" style="--ac:${esc(it.color || '#888')}">${esc(it.initials || '')}</span>`;
-      const st = it.state === 'maximized' ? 'Fills screen' : it.state === 'fullscreen' ? 'Full screen' : it.state === 'minimized' ? 'Minimised' : '';
+      const st = it.badge || (it.state === 'maximized' ? 'Fills screen' : it.state === 'fullscreen' ? 'Full screen' : it.state === 'minimized' ? 'Minimised' : '');
       e.innerHTML = `<div class="wbar"><span>${esc(it.label)}</span></div><div class="wbody">${icon}</div>${it.title ? `<div class="wt">${esc(it.title)}</div>` : ''}${st ? `<div class="st">${st}</div>` : ''}`;
       if (this.opts.editable && it.id === this.selected && it.state !== 'maximized' && it.state !== 'fullscreen' && !it.locked) {
         for (const d of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) { const h = document.createElement('div'); h.className = 'hd ' + d; h.dataset.dir = d; e.appendChild(h); }

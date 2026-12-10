@@ -21,7 +21,7 @@ const ZONES = {
   center: { x: 0.15, y: 0.1, w: 0.7, h: 0.8 }
 };
 const ZONE_LABEL = { left: 'Left half', right: 'Right half', 'left-third': 'Left third', 'center-third': 'Middle third', 'right-third': 'Right third', 'left-two-thirds': 'Left two thirds', 'right-two-thirds': 'Right two thirds', 'top-left': 'Top left', 'top-right': 'Top right', 'bottom-left': 'Bottom left', 'bottom-right': 'Bottom right', center: 'Centre' };
-const STATE_LABEL = { normal: 'Placed', maximized: 'Fills the screen', fullscreen: 'Full screen', minimized: 'Minimised' };
+const STATE_LABEL = { normal: 'Placed', maximized: 'Fills the screen', fullscreen: 'Full screen', minimized: 'Minimised', split: 'Split View' };
 
 let B = null;          // bootstrap data
 let view = 'scenes';
@@ -200,9 +200,22 @@ function showProgress(p) {
 function hideProgress() { if (progEl) { progEl.remove(); progEl = null; } }
 
 // ---------------------------------------------------------------- scenes page
-function sceneItems(s) {
+// which "page" of a scene a window rule is on: a desktop number, or 'full' for full screen and Split View
+const deskOf = (w) => (w.state === 'fullscreen' || (w.group && w.group.kind === 'split')) ? 'full' : ((w.space && w.space.n) || 1);
+function sceneDesks(s) {
+  const set = new Set(); for (const a of s.apps || []) for (const w of a.windows || []) set.add(deskOf(w));
+  const nums = [...set].filter((x) => x !== 'full').sort((a, b) => a - b);
+  return { nums, full: set.has('full'), used: nums.length > 1 || set.has('full') || (s.apps || []).some((a) => (a.windows || []).some((w) => w.space)) };
+}
+function partnerOf(s, w) { if (!w.group) return null; for (const a of s.apps || []) for (const x of a.windows || []) if (x !== w && x.group && x.group.id === w.group.id) return { a, w: x }; return null; }
+function sceneItems(s, desk = 'all') {
   const out = [];
-  for (const a of s.apps || []) for (const [i, w] of (a.windows || []).entries()) out.push({ id: w.id, appId: a.id, display: w.display, frac: w.frac, state: w.state, label: a.name, title: w.title && w.match !== 'any' ? w.title : (a.windows.length > 1 ? `Window ${i + 1}` : ''), icon: a.path ? icons[a.path] : null, color: hueOf(a.name), initials: initials(a.name) });
+  for (const a of s.apps || []) for (const [i, w] of (a.windows || []).entries()) {
+    if (desk !== 'all' && deskOf(w) !== desk) continue;
+    const split = w.group && w.group.kind === 'split'; const p = w.group && partnerOf(s, w);
+    out.push({ id: w.id, appId: a.id, display: w.display, frac: w.frac, state: split ? 'split' : w.state, label: a.name, title: w.title && w.match !== 'any' ? w.title : (a.windows.length > 1 ? `Window ${i + 1}` : ''), icon: a.path ? icons[a.path] : null, color: hueOf(a.name), initials: initials(a.name),
+      badge: split ? 'Split View' : (w.group && p ? 'Side by side' : (desk === 'all' && w.space && w.space.n > 1 ? `Desktop ${w.space.n}` : '')) });
+  }
   return out;
 }
 function sceneDisplays(s) {
@@ -217,6 +230,9 @@ function sceneTags(s) {
   if (sys.wallpaper) t.push(['image', 'Wallpaper']); if (sys.keepAwake) t.push(['eye', 'Stays awake']);
   const n = (s.triggers || []).length; if (n) t.push(['bolt', `${n} trigger${n === 1 ? '' : 's'}`]);
   const o = (s.extras || []).length + (s.apps || []).reduce((k, a) => k + (a.open || []).length, 0); if (o) t.push(['link', `Opens ${o} link${o === 1 ? '' : 's'}`]);
+  const dk = sceneDesks(s); if (dk.nums.length > 1) t.push(['desktop', `${dk.nums[dk.nums.length - 1]} desktops`]);
+  const splits = new Set(); for (const a of s.apps || []) for (const w of a.windows || []) if (w.group && w.group.kind === 'split') splits.add(w.group.id);
+  if (splits.size) t.push(['scenes', splits.size === 1 ? 'Split View' : `${splits.size} Split Views`]);
   return t.map(([i, l]) => `<span class="tag">${ic(i, 12)}${esc(l)}</span>`).join('');
 }
 function renderScenes() {
@@ -295,12 +311,16 @@ async function captureFlow() {
   const m = modal(`<h2>Save current layout</h2><p>Scene takes each window’s place on your ${snap.displays.length > 1 ? snap.displays.length + ' displays' : 'screen'}. You can fine-tune it afterwards.</p>
     <div style="display:flex;gap:8px"><div class="field grow"><input id="cp-name" placeholder="Name this scene" value="My setup" maxlength="40"></div></div>
     <div class="card" style="height:170px;margin-top:12px;padding:12px 16px 4px"><div class="lc" id="cp-canvas" style="position:absolute;inset:12px 16px 8px"></div></div>
-    <div class="pick-list" id="cp-list">${groups.map((g) => `<label><input type="checkbox" data-k="${esc(key(g.app))}" ${on.has(key(g.app)) ? 'checked' : ''}>${appIcon(g.app)}<span class="nm">${esc(g.app.name)}<div class="s">${g.wins.map((w) => esc(w.title || 'Untitled')).join(' · ')}</div></span><span class="small muted">${g.wins.length} window${g.wins.length === 1 ? '' : 's'}</span></label>`).join('') || '<div class="empty">No windows to save. Open a few apps first.</div>'}</div>
+    <div class="pick-list" id="cp-list">${groups.map((g) => `<label><input type="checkbox" data-k="${esc(key(g.app))}" ${on.has(key(g.app)) ? 'checked' : ''}>${appIcon(g.app)}<span class="nm">${esc(g.app.name)}<div class="s">${g.wins.map((w) => esc(w.title || 'Untitled') + (w.tile ? ' (Split View)' : w.space && w.space.full ? ' (full screen)' : w.space && w.space.n > 1 ? ` (Desktop ${w.space.n})` : '')).join(' · ')}</div></span><span class="small muted">${g.wins.length} window${g.wins.length === 1 ? '' : 's'}</span></label>`).join('') || '<div class="empty">No windows to save. Open a few apps first.</div>'}</div>
     <div class="foot"><span class="small muted grow" id="cp-count"></span><button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="cp-save">Save scene</button></div>`, { wide: true, tall: true });
   const cv = new LayoutCanvas($('#cp-canvas', m.el), { mini: true });
   const draw = () => {
-    const items = snap.windows.filter((w) => on.has(key(w.app))).map((w) => { const d = displayForRect(w.bounds, snap.displays); return { id: w.id, display: d.id, frac: toFrac(w.bounds, d), state: w.state, label: w.app.name, icon: w.app.path ? icons[w.app.path] : null, color: hueOf(w.app.name), initials: initials(w.app.name) }; });
-    cv.set({ displays: snap.displays, items }); $('#cp-count', m.el).textContent = `${on.size} app${on.size === 1 ? '' : 's'} · ${items.length} window${items.length === 1 ? '' : 's'}`;
+    const items = snap.windows.filter((w) => on.has(key(w.app))).map((w) => { const d = displayForRect(w.bounds, snap.displays); return { id: w.id, display: d.id, frac: toFrac(w.bounds, d), state: w.state, label: w.app.name, icon: w.app.path ? icons[w.app.path] : null, color: hueOf(w.app.name), initials: initials(w.app.name), away: w.away }; });
+    cv.set({ displays: snap.displays, items: items.filter((i) => !i.away) });
+    const chosen = snap.windows.filter((w) => on.has(key(w.app)));
+    const desks = new Set(chosen.filter((w) => w.space && w.space.n).map((w) => `${w.space.display}|${w.space.n}`)).size;
+    const splits = new Set(chosen.filter((w) => w.tile).map((w) => w.tile.space)).size;
+    $('#cp-count', m.el).textContent = `${on.size} app${on.size === 1 ? '' : 's'} · ${items.length} window${items.length === 1 ? '' : 's'}${desks > snap.displays.length ? ` · ${desks} desktops` : ''}${splits ? ` · ${splits} Split View${splits === 1 ? '' : 's'}` : ''}`;
   };
   setTimeout(draw, 30);
   $$('#cp-list input', m.el).forEach((i) => i.onchange = () => { if (i.checked) on.add(i.dataset.k); else on.delete(i.dataset.k); draw(); });
@@ -314,7 +334,7 @@ async function captureFlow() {
 }
 
 // ---------------------------------------------------------------- editor
-let ED = null; let edSel = null; let edTab = 'apps'; let edCanvas = null; let saveTimer = null; let shortcuts = null;
+let ED = null; let edSel = null; let edDesk = 'all'; let edTab = 'apps'; let edCanvas = null; let saveTimer = null; let shortcuts = null;
 function openEditor(id, tab) { const s = B.scenes.find((x) => x.id === id); if (!s) return; ED = clone(s); edSel = null; if (tab) edTab = tab; go('editor'); }
 function findRule(id) { for (const a of ED.apps) for (const w of a.windows) if (w.id === id) return { a, w }; return null; }
 function changed(what = 'all') {
@@ -348,10 +368,60 @@ function renderHead() {
   $('#tb-trig').hidden = !(ED.triggers || []).length; $('#tb-trig').textContent = (ED.triggers || []).length;
 }
 function edDisplays() { return sceneDisplays(ED); }
-function renderCanvas() { if (view !== 'editor' || !edCanvas) return; edCanvas.set({ displays: edDisplays(), items: sceneItems(ED), selected: edSel }); }
+function renderCanvas() {
+  if (view !== 'editor' || !edCanvas) return;
+  const dk = sceneDesks(ED); const strip = $('#ed-desks');
+  if (edDesk !== 'all' && !(edDesk === 'full' ? dk.full : dk.nums.includes(edDesk))) edDesk = 'all';
+  strip.hidden = !dk.used;
+  $('#ed-canvas-wrap').classList.toggle('has-desks', dk.used);
+  if (dk.used) {
+    strip.innerHTML = [['all', 'All'], ...dk.nums.map((n) => [n, `Desktop ${n}`]), ...(dk.full ? [['full', 'Full screen & Split View']] : [])]
+      .map(([v, l]) => `<button data-desk="${v}" class="${String(edDesk) === String(v) ? 'on' : ''}">${l}</button>`).join('');
+    $$('#ed-desks button').forEach((b) => b.onclick = () => { edDesk = b.dataset.desk === 'all' || b.dataset.desk === 'full' ? b.dataset.desk : +b.dataset.desk; renderCanvas(); });
+  }
+  edCanvas.set({ displays: edDisplays(), items: sceneItems(ED, edDesk), selected: edSel });
+}
 function onCanvasChange(id, patch) {
   const r = findRule(id); if (!r) return;
+  if (patch.state === 'split') delete patch.state;
+  if (r.w.group && patch.frac && !patch.state) {   // dragging one half of a pair moves the divider, not the pair apart
+    const p = partnerOf(ED, r.w);
+    const first = r.w.group.pos === 'left' || r.w.group.pos === 'top';
+    const horiz = (r.w.group.axis || 'x') === 'x';
+    const ratio = Math.max(0.2, Math.min(0.8, first ? (horiz ? patch.frac.w : patch.frac.h) : 1 - (horiz ? patch.frac.w : patch.frac.h)));
+    if (p && Math.abs((horiz ? patch.frac.h : patch.frac.w) - 1) < 0.02) { setPair(r.w, p.w, ratio); delete patch.frac; } else unpair(r.w);
+  }
+  if (patch.state === 'maximized' || patch.state === 'fullscreen') unpair(r.w);
   Object.assign(r.w, patch); edSel = id; changed();
+}
+// ---- pairs: two windows that share a display half and half (Split View on a Mac, or simply side by side)
+function setPair(a, b, ratio) {
+  const kind = a.group ? a.group.kind : 'side'; const axis = (a.group && a.group.axis) || 'x';
+  const id = (a.group && a.group.id) || 'pair-' + uid();
+  a.group = { id, kind, axis, pos: axis === 'x' ? 'left' : 'top', ratio: +ratio.toFixed(3) };
+  b.group = { id, kind, axis, pos: axis === 'x' ? 'right' : 'bottom', ratio: +(1 - ratio).toFixed(3) };
+  for (const w of [a, b]) { const first = w === a; w.frac = axis === 'x' ? { x: first ? 0 : ratio, y: 0, w: first ? ratio : 1 - ratio, h: 1 } : { x: 0, y: first ? 0 : ratio, w: 1, h: first ? ratio : 1 - ratio }; w.state = kind === 'split' ? 'fullscreen' : 'normal'; }
+  b.display = a.display; if (a.space || b.space) { b.space = a.space ? { ...a.space } : null; }
+}
+function unpair(w) {
+  if (!w.group) return; const p = partnerOf(ED, w);
+  if (p) { delete p.w.group; if (p.w.state === 'fullscreen') p.w.state = 'normal'; }
+  delete w.group; if (w.state === 'fullscreen') w.state = 'normal';
+}
+function pairMenu(anchor, r) {
+  const others = []; for (const a of ED.apps) for (const w of a.windows) if (w !== r.w && w.display === r.w.display && w.state !== 'minimized') others.push({ a, w });
+  const items = [];
+  if (r.w.group) {
+    const p = partnerOf(ED, r.w);
+    if (B.supports.split) items.push({ label: r.w.group.kind === 'split' ? '✓ Split View (full screen, together)' : 'Split View (full screen, together)', icon: 'scenes', run: () => { const first = r.w.group.pos === 'left' || r.w.group.pos === 'top'; const [L, R] = first ? [r.w, p.w] : [p.w, r.w]; L.group.kind = 'split'; setPair(L, R, L.group.ratio); changed(); } });
+    items.push({ label: r.w.group.kind === 'side' ? '✓ Side by side (ordinary windows)' : 'Side by side (ordinary windows)', icon: 'grid', run: () => { const first = r.w.group.pos === 'left' || r.w.group.pos === 'top'; const [L, R] = first ? [r.w, p.w] : [p.w, r.w]; L.group.kind = 'side'; setPair(L, R, L.group.ratio); changed(); } });
+    items.push({ label: 'Swap sides', icon: 'reload', run: () => { const first = r.w.group.pos === 'left' || r.w.group.pos === 'top'; const [L, R] = first ? [r.w, p.w] : [p.w, r.w]; const k = L.group.kind; R.group = { ...L.group, kind: k }; delete L.group; setPair(R, L, 1 - L.frac.w); changed(); } });
+    items.push('-', { label: `Unpair from ${p ? p.a.name : 'partner'}`, icon: 'x', danger: true, run: () => { unpair(r.w); changed(); } });
+  } else {
+    if (!others.length) items.push({ label: 'Add another window on this display first', disabled: true, run: () => {} });
+    for (const o of others) items.push({ label: `${B.supports.split ? 'Split View' : 'Side by side'} with ${o.a.name}${o.a.windows.length > 1 ? ` (${o.w.title || 'window'})` : ''}`, icon: 'scenes', run: () => { unpair(o.w); r.w.group = { id: 'pair-' + uid(), kind: B.supports.split ? 'split' : 'side', axis: 'x' }; setPair(r.w, o.w, 0.5); changed(); } });
+  }
+  menuPop(anchor, items);
 }
 function zoneIcon(f) { return `<span class="zone-ic"><i style="left:${f.x * 100}%;top:${f.y * 100}%;width:${f.w * 100}%;height:${f.h * 100}%"></i></span>`; }
 const QUICK_ZONES = ['left', 'right', 'left-third', 'center-third', 'right-third', 'left-two-thirds', 'right-two-thirds', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -367,10 +437,11 @@ function renderTools() {
   if (r) {
     t.innerHTML = `<span class="sel-name">${appIcon(r.a)}${esc(r.a.name)}</span>${zoneBar(r.w.frac, r.w.state || 'normal')}
       ${ds.length > 1 ? `<div class="field sm" style="width:auto"><select id="ed-disp">${ds.map((d) => `<option value="${esc(d.id)}" ${d.id === r.w.display ? 'selected' : ''}>${esc(d.label)}${d.missing ? ' (not connected)' : ''}</option>`).join('')}</select></div>` : ''}
-      <span class="grow"></span><button class="icon-btn sm" id="ed-desel" title="Done (Esc)">${ic('x', 15)}</button>`;
-    $$('[data-zone]', t).forEach((b) => b.onclick = () => { r.w.frac = { ...ZONES[b.dataset.zone] }; r.w.state = 'normal'; changed(); });
-    $$('[data-state]', t).forEach((b) => b.onclick = () => { r.w.state = r.w.state === b.dataset.state ? 'normal' : b.dataset.state; changed(); });
-    const sel = $('#ed-disp', t); if (sel) sel.onchange = () => { r.w.display = sel.value; changed(); };
+      <span class="grow"></span><button class="btn sm" id="ed-pair" title="Join this window with another, half and half">${ic('scenes', 14)}${r.w.group ? (r.w.group.kind === 'split' ? 'Split View' : 'Side by side') : 'Pair…'}</button><button class="icon-btn sm" id="ed-desel" title="Done (Esc)">${ic('x', 15)}</button>`;
+    $('#ed-pair', t).onclick = (e) => pairMenu(e.currentTarget, r);
+    $$('[data-zone]', t).forEach((b) => b.onclick = () => { unpair(r.w); r.w.frac = { ...ZONES[b.dataset.zone] }; r.w.state = 'normal'; changed(); });
+    $$('[data-state]', t).forEach((b) => b.onclick = () => { unpair(r.w); r.w.state = r.w.state === b.dataset.state ? 'normal' : b.dataset.state; changed(); });
+    const sel = $('#ed-disp', t); if (sel) sel.onchange = () => { r.w.display = sel.value; const p = partnerOf(ED, r.w); if (p) p.w.display = sel.value; changed(); };
     $('#ed-desel', t).onclick = () => { edSel = null; renderCanvas(); renderTools(); renderTab(); };
   } else {
     const n = ED.apps.reduce((k, a) => k + a.windows.length, 0);
@@ -388,13 +459,15 @@ function renderTab() {
   ({ apps: tabApps, open: tabOpen, system: tabSystem, actions: tabActions, triggers: tabTriggers })[edTab](body);
 }
 function tabApps(body) {
-  const stateOpts = (s) => ['normal', 'maximized', ...(B.supports.fullscreen ? ['fullscreen'] : []), 'minimized'].map((x) => `<option value="${x}" ${s === x ? 'selected' : ''}>${STATE_LABEL[x]}</option>`).join('');
+  const stateOpts = (s) => ['normal', 'maximized', ...(B.supports.fullscreen ? ['fullscreen'] : []), 'minimized', ...(s === 'split' ? ['split'] : [])].map((x) => `<option value="${x}" ${s === x ? 'selected' : ''}>${STATE_LABEL[x]}</option>`).join('');
+  const maxDesk = Math.max(4, ...ED.apps.flatMap((a) => a.windows.map((w) => (w.space && w.space.n) || 1))) + 1;
+  const deskOpts = (w) => Array.from({ length: maxDesk }, (_, i) => i + 1).map((n) => `<option value="${n}" ${((w.space && w.space.n) || 1) === n ? 'selected' : ''}>Desktop ${n}</option>`).join('');
   body.innerHTML = ED.apps.map((a) => `
     <div class="blk${edSel && a.windows.some((w) => w.id === edSel) ? ' sel' : ''}" data-app="${a.id}">
       <div class="blk-h">${appIcon(a)}<div class="main"><div class="t">${esc(a.name)}</div><div class="s">${a.windows.length} window${a.windows.length === 1 ? '' : 's'} · ${a.launch === false ? 'only if already open' : 'opens if it isn’t running'}</div></div>
         <button class="icon-btn sm" data-addwin title="Add another window">${ic('plus', 15)}</button><button class="icon-btn sm" data-amore title="More">${ic('dots', 16)}</button></div>
       <div class="blk-b">
-        ${a.windows.map((w, i) => `<div class="wrow" data-w="${w.id}"><span class="wn" data-selw>${esc(w.match !== 'any' && w.title ? w.title : `Window ${i + 1}`)}</span><select data-wstate>${stateOpts(w.state || 'normal')}</select><button class="icon-btn xs" data-delw title="Remove this window">${ic('x', 13)}</button></div>`).join('') || '<div class="hint">No window placement. The app just opens.</div>'}
+        ${a.windows.map((w, i) => { const p = partnerOf(ED, w); return `<div class="wrow" data-w="${w.id}"><span class="wn" data-selw>${esc(w.match !== 'any' && w.title ? w.title : `Window ${i + 1}`)}</span>${B.supports.spaces && deskOf(w) !== 'full' ? `<select data-wdesk title="Which desktop">${deskOpts(w)}</select>` : ''}<select data-wstate>${stateOpts(w.group && w.group.kind === 'split' ? 'split' : (w.state || 'normal'))}</select><button class="icon-btn xs" data-delw title="Remove this window">${ic('x', 13)}</button></div>${p ? `<div class="pairline">${ic('scenes', 12)}${w.group.kind === 'split' ? 'Split View' : 'Side by side'} with ${p.a === a ? 'its other window' : `<b>${esc(p.a.name)}</b>`}, on the ${w.group.pos}</div>` : ''}`; }).join('') || '<div class="hint">No window placement. The app just opens.</div>'}
         ${(a.open || []).length ? `<div class="lbl">Opens with it</div><div class="openlist">${a.open.map((o, i) => `<div class="oi">${ic(/^[a-z]+:/i.test(o.target) ? 'link' : 'file', 14)}<span title="${esc(o.target)}">${esc(o.target)}</span><button class="icon-btn xs" data-delopen="${i}">${ic('x', 13)}</button></div>`).join('')}</div>` : ''}
         <div style="display:flex;gap:6px"><div class="field sm grow"><input data-openin placeholder="${/browser|chrome|safari|edge|firefox|arc|brave/i.test(a.name) ? 'Add a web address to open in a new window' : 'Add a link or file to open with it'}"></div><button class="icon-btn sm" data-openfile title="Choose a file">${ic('file', 15)}</button></div>
       </div>
@@ -415,7 +488,8 @@ function tabApps(body) {
     $$('.wrow', el).forEach((row) => {
       const w = a.windows.find((x) => x.id === row.dataset.w);
       $('[data-selw]', row).onclick = () => { edSel = w.id; renderCanvas(); renderTools(); renderTab(); };
-      $('[data-wstate]', row).onchange = (e) => { w.state = e.target.value; changed(); };
+      $('[data-wstate]', row).onchange = (e) => { if (e.target.value !== 'split') { unpair(w); w.state = e.target.value; } changed(); };
+      const dsel = $('[data-wdesk]', row); if (dsel) dsel.onchange = () => { const n = +dsel.value; w.space = { n, full: false, after: null }; const p = partnerOf(ED, w); if (p) p.w.space = { ...w.space }; changed(); };
       $('[data-delw]', row).onclick = () => { a.windows = a.windows.filter((x) => x !== w); if (edSel === w.id) edSel = null; changed(); };
     });
     $$('[data-delopen]', el).forEach((b) => b.onclick = () => { a.open.splice(+b.dataset.delopen, 1); changed('tab'); renderHead(); });
@@ -488,7 +562,11 @@ function tabSystem(body) {
         <div class="wallthumb" id="sy-wall">${sys.wallpaper ? `<span style="padding:0 10px;text-align:center;word-break:break-all">${esc(sys.wallpaper.split(/[\\/]/).pop())}</span>` : ic('image', 22)}</div>
         <div style="display:flex;gap:6px"><button class="btn sm" id="sy-wall-pick">Choose image…</button>${sys.wallpaper ? '<button class="btn sm ghost" id="sy-wall-clear">Don’t change</button>' : ''}</div></div>
     </div></div>
+    ${B.supports.spaces ? `<div class="blk"><div class="blk-h" style="display:block">
+      <div class="set-row" style="padding:2px 0 0;border:0"><div><div>Put apps back on their desktops</div><div class="s">Adds desktops if needed, moves each window to its desktop and rebuilds Split Views${sceneDesks(ED).nums.length > 1 ? ` (${sceneDesks(ED).nums.length} desktops in this scene)` : ''}</div></div><button class="switch ${ED.useDesktops !== false ? 'on' : ''}" id="sy-desks"></button></div>
+    </div></div>` : ''}
     <div class="hint" id="sy-now"></div>`;
+  const sd = $('#sy-desks', body); if (sd) sd.onclick = () => { ED.useDesktops = ED.useDesktops === false; changed('tab'); };
   $$('[data-seg]', body).forEach((sg) => $$('button', sg).forEach((b) => b.onclick = () => {
     const k = sg.dataset.seg, v = b.dataset.v;
     if (k === 'others') ED.others = v;
@@ -618,7 +696,7 @@ async function refreshDesk() {
 }
 function deskItems() {
   const s = DK.snap; if (!s) return [];
-  return s.windows.filter((w) => w.state !== 'minimized').reverse().map((w) => { const d = displayForRect(w.bounds, s.displays); return { id: w.id, display: d.id, frac: toFrac(w.bounds, d), state: w.state, hidden: w.hidden, label: w.app.name, title: w.title, icon: w.app.path ? icons[w.app.path] : null, color: hueOf(w.app.name), initials: initials(w.app.name), locked: w.state === 'minimized' } ; });
+  return s.windows.filter((w) => w.state !== 'minimized' && !w.away).reverse().map((w) => { const d = displayForRect(w.bounds, s.displays); return { id: w.id, display: d.id, frac: toFrac(w.bounds, d), state: w.state, hidden: w.hidden, label: w.app.name, title: w.title, icon: w.app.path ? icons[w.app.path] : null, color: hueOf(w.app.name), initials: initials(w.app.name), locked: w.state === 'minimized' } ; });
 }
 function renderDesk() {
   const s = DK.snap; $('#ax-banner2').hidden = !(s && s.error === 'accessibility');
@@ -639,9 +717,12 @@ function renderDesk() {
     t.innerHTML = `<span class="small muted">Click a window to snap it, or tidy a whole display into a grid.</span><span class="grow"></span>${s.displays.map((x) => `<button class="btn sm" data-tidy="${esc(x.id)}">${ic('grid', 14)}Tidy ${s.displays.length > 1 ? esc(x.label) : 'windows'}</button>`).join('')}`;
     $$('[data-tidy]', t).forEach((b) => b.onclick = async () => { DK.busy = true; try { await api.call('tidy', b.dataset.tidy); } catch (e) { fail(e); } DK.busy = false; refreshDesk(); });
   }
-  const groups = []; for (const x of s.windows) { let g = groups.find((y) => sameApp(y.app, x.app)); if (!g) groups.push(g = { app: x.app, wins: [] }); g.wins.push(x); }
-  $('#dk-list').innerHTML = groups.map((g) => `<div class="wl-app"><div class="wl-h">${appIcon(g.app)}<span>${esc(g.app.name)}</span></div>${g.wins.map((x) => `<div class="wl-w${x.id === DK.sel ? ' sel' : ''}" data-id="${esc(x.id)}"><span>${esc(x.title || 'Untitled')}</span>${x.state !== 'normal' ? `<span class="small muted" style="flex:none">${x.state === 'minimized' ? 'min' : x.state === 'maximized' ? 'max' : 'full'}</span>` : ''}</div>`).join('')}</div>`).join('') || `<div class="empty">${s.error === 'accessibility' ? 'Waiting for Accessibility access.' : 'No windows open.'}</div>`;
-  $$('#dk-list .wl-w').forEach((r) => { r.onclick = () => { DK.sel = r.dataset.id; renderDesk(); }; r.ondblclick = () => { const x = s.windows.find((y) => y.id === r.dataset.id); if (x) api.call('focus', x.app, x).catch(fail); }; });
+  const dname = (id) => { const d = s.displays.find((x) => String(x.id) === String(id)); return d ? d.label : ''; };
+  const sect = (w) => !w.away ? 'On screen now' : w.tile ? `Split View · ${dname(w.space.display)}` : w.space && w.space.full ? `Full screen · ${dname(w.space.display)}` : w.space ? `Desktop ${w.space.n} · ${dname(w.space.display)}` : 'Elsewhere';
+  const sections = []; for (const x of s.windows) { const k = sect(x); let sc = sections.find((y) => y.k === k); if (!sc) sections.push(sc = { k, apps: [] }); let g = sc.apps.find((y) => sameApp(y.app, x.app)); if (!g) sc.apps.push(g = { app: x.app, wins: [] }); g.wins.push(x); }
+  const multi = sections.length > 1;
+  $('#dk-list').innerHTML = sections.map((sc) => `${multi ? `<div class="wl-sec">${esc(sc.k)}</div>` : ''}${sc.apps.map((g) => `<div class="wl-app"><div class="wl-h">${appIcon(g.app)}<span>${esc(g.app.name)}</span></div>${g.wins.map((x) => `<div class="wl-w${x.id === DK.sel ? ' sel' : ''}${x.away ? ' away' : ''}" data-id="${esc(x.id)}" title="${x.away ? 'On another desktop. Double-click to go there.' : ''}"><span>${esc(x.title || (x.away ? g.app.name : 'Untitled'))}</span>${x.tile ? '<span class="small muted" style="flex:none">split</span>' : x.state !== 'normal' ? `<span class="small muted" style="flex:none">${x.state === 'minimized' ? 'min' : x.state === 'maximized' ? 'max' : 'full'}</span>` : ''}</div>`).join('')}</div>`).join('')}`).join('') || `<div class="empty">${s.error === 'accessibility' ? 'Waiting for Accessibility access.' : 'No windows open.'}</div>`;
+  $$('#dk-list .wl-w').forEach((r) => { r.onclick = () => { const x = s.windows.find((y) => y.id === r.dataset.id); if (x && x.away) return; DK.sel = r.dataset.id; renderDesk(); }; r.ondblclick = () => { const x = s.windows.find((y) => y.id === r.dataset.id); if (x) api.call('focus', x.app, x).catch(fail); }; });
 }
 async function deskArrange(w, o) {
   DK.busy = true;

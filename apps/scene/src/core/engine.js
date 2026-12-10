@@ -2,6 +2,7 @@
 // in its place, then apply volume, appearance, wallpaper and actions. Reports each step as it goes.
 'use strict';
 const P = require('./plan');
+const { arrangeSpaces } = require('./spaces');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // A window's identity across two snapshots. Windows handles are stable; on a Mac we only have pid + title + frame.
@@ -23,8 +24,8 @@ class Engine {
     const displays = this.displays();
     try {
       const s = await this.platform.snapshot();
-      return { displays, windows: s.windows, apps: s.apps, error: null };
-    } catch (e) { return { displays, windows: [], apps: [], error: e.code || e.message }; }
+      return { displays, windows: s.windows, apps: s.apps, spaces: s.spaces || [], error: null };
+    } catch (e) { return { displays, windows: [], apps: [], spaces: [], error: e.code || e.message }; }
   }
 
   async running() { try { return await this.platform.runningApps(this.appIndex && this.appIndex()); } catch { return []; } }
@@ -32,7 +33,7 @@ class Engine {
   /** A transient scene that puts things back as they are right now (used for "Restore previous"). */
   previousFrom(snap, scene, launched) {
     return {
-      id: 'previous', name: `Before ${scene.name}`, color: 'slate', displays: P.captureDisplays(snap),
+      id: 'previous', name: `Before ${scene.name}`, color: 'slate', displays: P.captureDisplays(snap), desktops: P.captureDesktops(snap),
       apps: P.captureApps(snap).map((a) => ({ ...a, launch: true })), others: 'leave', extras: [], actions: [], system: {}, quitApps: launched, at: Date.now()
     };
   }
@@ -93,7 +94,8 @@ class Engine {
 
       // 4. wait for windows, then place them
       const withRules = (scene.apps || []).filter((a) => (a.windows || []).length && (a.launch !== false || plan.already.includes(a)));
-      let placed = 0, missed = []; const placedWins = new Map();
+      let placed = 0, missed = []; const placedWins = new Map(); const assigned = new Map();
+      const useSpaces = !!(this.platform.supports && this.platform.supports.spaces) && scene.useDesktops !== false;
       if (withRules.length && snap.error !== 'accessibility') {
         step('place', 'Waiting for windows', 'run');
         const deadline = Date.now() + (settings.waitSeconds || 20) * 1000;
@@ -123,8 +125,11 @@ class Engine {
             const pairs = P.matchWindows(rules, live, { appName: a.name, fresh });
             for (const r of a.windows) if (!pairs.some((p) => p.rule.id === r.id)) missing.push(a.name);
             for (const p of pairs) {
+              assigned.set(p.rule.id, p.win);
+              if (p.win.away) { if (!useSpaces) missing.push(`${a.name} (on another desktop)`); continue; }   // placed on its own desktop later
               const pl = plan.placements.find((x) => x.rule.id === p.rule.id);
-              ops.push({ win: p.win, rect: pl.rect, state: p.rule.state || 'normal', app: a });
+              const split = p.rule.group && p.rule.group.kind === 'split';   // halves first; Split View comes later
+              ops.push({ win: p.win, rect: pl.rect, state: split ? 'normal' : (p.rule.state || 'normal'), app: a });
             }
           }
           const res = ops.length ? await this.platform.place(ops) : [];
@@ -138,6 +143,16 @@ class Engine {
         if (axFail) warn.push('accessibility');
         step('place', `Placed ${placed} window${placed === 1 ? '' : 's'}`, missed.length ? 'warn' : 'ok', missed.length ? `Didn't find ${missed.join(', ')}` : plan.displayFallback.length ? 'A saved display is missing, so its windows went to the main one' : '');
       } else if (withRules.length) step('place', 'Couldn’t move windows', 'warn', 'Scene needs Accessibility access');
+
+      // 4b. desktops and Split View (Mac)
+      let spaced = null;
+      if (useSpaces && assigned.size && snap.error !== 'accessibility') {
+        spaced = await arrangeSpaces({
+          platform: this.platform, scene, plan, step, assigned,
+          snapshot: () => this.snapshot(), place: (ops) => this.platform.place(ops),
+          keepPids: [], label: (id) => { const d = this.displays().find((x) => String(x.id) === String(id)); return d ? d.label : 'display'; }
+        }).catch((e) => { step('spaces', 'Couldn’t arrange desktops', 'warn', e.message); return null; });
+      }
 
       // 5. system
       const sys = scene.system || {};
@@ -165,8 +180,10 @@ class Engine {
 
       // 7. raise the scene's apps over everything else, the chosen front app last so it ends up on top
       const front = (scene.apps || []).find((a) => a.id === scene.focusApp) || null;
-      const raise = (scene.apps || []).filter((a) => a !== front && a.windows && a.windows.some((w) => w.state !== 'minimized') && placedWins.has(a.id)).slice(0, 8).reverse();
-      for (const a of [...raise, ...(front ? [front] : [])]) { try { await this.platform.focus(a, placedWins.get(a.id)); } catch (_) {} }
+      // with desktops, only raise apps on the desktop you end up looking at (activating one elsewhere would switch to it)
+      const onHome = (a) => !spaced || !(a.windows || []).some((w) => w.space && w.space.n && scene.desktops && scene.desktops[w.display] && w.space.n !== scene.desktops[w.display].home) && !(a.windows || []).some((w) => w.state === 'fullscreen' || (w.group && w.group.kind === 'split'));
+      const raise = (scene.apps || []).filter((a) => a !== front && a.windows && a.windows.some((w) => w.state !== 'minimized') && placedWins.has(a.id) && onHome(a)).slice(0, 8).reverse();
+      for (const a of [...raise, ...(front && onHome(front) ? [front] : [])]) { try { await this.platform.focus(a, placedWins.get(a.id)); } catch (_) {} }
       const ms = Date.now() - t0;
       const ok = !steps.some((s) => s.status === 'warn');
       progress({ scene: scene.id, name: scene.name, steps: steps.map((x) => ({ ...x })), done: true, ok, ms });

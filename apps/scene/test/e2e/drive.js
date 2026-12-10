@@ -105,6 +105,25 @@ module.exports = async ({ win, switcher, app, store, platform, showSwitcher }) =
     const cap = store.scenes().find((s) => s.name === 'As it was');
     check('capture saves a scene with windows', cap && cap.apps.length >= 3 && cap.apps.every((a) => a.windows.length), cap && cap.apps.map((a) => a.name).join(', '));
     check('capture leaves out Finder', cap && !cap.apps.some((a) => a.name === 'Finder'));
+    const rules = cap ? cap.apps.flatMap((a) => a.windows.map((w) => ({ a: a.name, w }))) : [];
+    const ol = rules.find((r) => r.a === 'Microsoft Outlook'), tm = rules.find((r) => r.a === 'Microsoft Teams');
+    check('capture sees Outlook + Teams in one Split View', ol && tm && ol.w.group && ol.w.group.kind === 'split' && ol.w.group.id === tm.w.group.id && ol.w.group.pos === 'left', JSON.stringify(ol && ol.w.group));
+    check('capture keeps Docket on Desktop 2', (rules.find((r) => r.a === 'Docket') || {}).w.space.n === 2);
+    check('editor shows the desktops strip', await js(`!document.querySelector('#ed-desks').hidden && document.querySelectorAll('#ed-desks button').length`) >= 3);
+    await click('#ed-desks [data-desk="full"]'); await wait(500);
+    await shot('09b-editor-splitview');
+    check('Split View page shows the pair', await js(`[...document.querySelectorAll('#ed-canvas .win .st')].filter((e) => e.textContent === 'Split View').length`) === 2);
+    await click('#ed-desks [data-desk="2"]'); await wait(400);
+    check('Desktop 2 page shows Docket', await js(`[...document.querySelectorAll('#ed-canvas .win')].some((e) => /Docket/.test(e.textContent))`));
+    await click('#ed-desks [data-desk="all"]'); await wait(300);
+    // pairing by hand: pick Slack and pair it with Notes
+    await js(`(() => { const r = [...document.querySelectorAll('#ed-body .wrow')].find((x) => x.closest('.blk').textContent.includes('Slack')); r.querySelector('[data-selw]').click(); })()`); await wait(400);
+    await click('#ed-pair'); await wait(300);
+    await js(`(() => { const b = [...document.querySelectorAll('.pop .menu button')].find((x) => /with Notes/.test(x.textContent)); b && b.click(); })()`); await wait(800);
+    await shot('09c-editor-paired');
+    const cap2 = store.scenes().find((s2) => s2.name === 'As it was');
+    const sl = cap2.apps.find((a) => a.name === 'Slack').windows[0], no = cap2.apps.find((a) => a.name === 'Notes').windows[0];
+    check('Pair… joins two windows half and half', sl.group && no.group && sl.group.id === no.group.id && sl.frac.w === 0.5 && no.frac.x === 0.5, JSON.stringify([sl.group, no.frac]));
     await click('#ed-back'); await wait(800);
     await shot('10-scenes');
     check('scenes page lists 4 scenes', await js(`document.querySelectorAll('.sc').length`) === 4);
@@ -132,6 +151,8 @@ module.exports = async ({ win, switcher, app, store, platform, showSwitcher }) =
     // desktop page
     await js(`document.querySelector('[data-view="desktop"]').click()`); await wait(1500);
     await shot('13-desktop');
+    const secs = await js(`[...document.querySelectorAll('#dk-list .wl-sec')].map((e) => e.textContent).join('|')`);
+    check('desktop list shows windows on other desktops by section', /On screen now/.test(secs) && /Desktop 2/.test(secs), secs);
     const nd = await js(`document.querySelectorAll('#dk-canvas .win').length`);
     check('desktop shows live windows', nd >= 4, String(nd));
     await js(`(() => { const r = [...document.querySelectorAll('#dk-list .wl-w')].find((x) => /Slack/.test(x.closest('.wl-app').textContent)); r.click(); })()`); await wait(400);
@@ -151,7 +172,7 @@ module.exports = async ({ win, switcher, app, store, platform, showSwitcher }) =
     await js(`document.querySelector('[data-view="scenes"]').click()`); await wait(500);
     await click('#now-undo'); for (let i = 0; i < 40 && store.history()[0].sceneId !== 'previous'; i++) await wait(300); await wait(400);
     const snap2 = await platform.snapshot();
-    check('restore previous closes what the scene opened', !snap2.windows.some((w) => ['Relay', 'Docket'].includes(w.app.name)), snap2.windows.map((w) => w.app.name).join(','));
+    check('restore previous closes what the scene opened, and leaves Docket on Desktop 2', !snap2.windows.some((w) => w.app.name === 'Relay') && (snap2.windows.find((w) => w.app.name === 'Docket') || {}).space.n === 2, snap2.windows.map((w) => w.app.name).join(','));
     check('restore previous puts VS Code back', snap2.windows.some((w) => w.app.name === 'Visual Studio Code' && w.state === 'normal'));
 
     // switcher
