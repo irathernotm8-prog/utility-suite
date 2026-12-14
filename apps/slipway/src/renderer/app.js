@@ -312,6 +312,27 @@ const dryRun = () => doTask('dry-run', () => api.dryRun(selectedApps()));
 const doSync = () => doTask('sync', () => api.sync());
 async function clearLock() { const r = await api.clearLock(); if (!r.cancelled) { toast(r.code === 0 ? 'Lock cleared' : r.message, r.code === 0 ? 'green' : 'red'); runCheck({ quiet: true }); } }
 
+// The run board's status flaps hold STEP_LEN letters. The build tool's step names are longer ("Checking before
+// publishing", "Lumen → macOS (arm64)"), so each becomes a short label made of whole words; the full step stays in the log.
+const STEP_LEN = 18;
+const OS_SHORT = { macos: 'MAC', mac: 'MAC', windows: 'WIN', win: 'WIN', linux: 'LINUX' };
+function stepLabel(full) {
+  const t = String(full).trim();
+  let m;
+  if (/^checking|^checks$|^apps$/i.test(t)) return 'CHECKING';
+  if (/^syncing/i.test(t)) return 'SYNCING';
+  if (/^pushing/i.test(t)) return 'PUSHING';
+  if (/^upload/i.test(t)) return 'UPLOADING';
+  if ((m = /^(?:build\s+)?(.+?)\s*(?:→|\bfor\b)\s*(macOS|Mac|Windows|Win|Linux)\b/i.exec(t))) return fit(`${m[1]} · ${OS_SHORT[m[2].toLowerCase()]}`);
+  return fit(t);
+}
+// Uppercase, plain letters, and cut at a word break so it never ends mid-word ("BEFOR").
+function fit(text) {
+  const clean = String(text).toUpperCase().replace(/[^A-Z0-9 ·:./-]/g, '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= STEP_LEN) return clean;
+  const cut = clean.slice(0, STEP_LEN + 1).replace(/\s+\S*$/, '');
+  return cut && cut.length >= 4 ? cut : clean.slice(0, STEP_LEN);
+}
 function openRun(kind) {
   const title = { publish: 'Publishing', 'dry-run': 'Dry run', sync: 'Syncing', unlock: 'Clearing lock' }[kind] || 'Working';
   $('layer').querySelector('.run')?.remove();
@@ -323,7 +344,7 @@ function openRun(kind) {
   const run = h('section', { class: 'board run' },
     h('header', {}, h('span', { class: 'title', text: title }), step, h('span', { class: 'grow' }), stop, close), h('div', { class: 'bar' }), pre);
   $('layer').append(run); hydrateIcons(run);
-  flap(step, 'BOARDING', { tone: 'dim', len: 14 });
+  flap(step, 'BOARDING', { tone: 'dim', len: STEP_LEN });
   S.run = { el: run, pre, step, stop, close, lines: 0 };
 }
 function askStop() {
@@ -347,9 +368,9 @@ async function doTask(kind, fn) {
   const run = S.run;
   if (run) {
     run.stop.hidden = true; run.close.hidden = false;
-    if (r.cancelled) { runLine('Stopped.', 'er'); run.el.classList.add('failed'); flap(run.step, 'STOPPED', { tone: 'red', len: 14 }); }
-    else if (r.code === 0) { runLine(kind === 'publish' ? 'Done. Every Utility Hub sees the update within 15 minutes.' : 'Done.', 'ok'); run.el.classList.add('done'); flap(run.step, kind === 'publish' ? 'DEPARTED' : 'DONE', { tone: 'green', len: 14 }); }
-    else { if (!run.pre.textContent.includes(r.message || '\u0000')) runLine(r.message || 'It stopped with an error.', 'er'); run.el.classList.add('failed'); flap(run.step, 'HELD', { tone: 'red', len: 14 }); }
+    if (r.cancelled) { runLine('Stopped.', 'er'); run.el.classList.add('failed'); flap(run.step, 'STOPPED', { tone: 'red', len: STEP_LEN }); }
+    else if (r.code === 0) { runLine(kind === 'publish' ? 'Done. Every Utility Hub sees the update within 15 minutes.' : 'Done.', 'ok'); run.el.classList.add('done'); flap(run.step, kind === 'publish' ? 'DEPARTED' : 'DONE', { tone: 'green', len: STEP_LEN }); }
+    else { if (!run.pre.textContent.includes(r.message || '\u0000')) runLine(r.message || 'It stopped with an error.', 'er'); run.el.classList.add('failed'); flap(run.step, 'HELD', { tone: 'red', len: STEP_LEN }); }
   }
   if (kind === 'publish') {
     if (r.code === 0) { toast('Published', 'green'); notify('Slipway', 'Publish finished.'); }
@@ -363,7 +384,7 @@ api.onLine(({ kind, line, isErr }) => {
   if (kind === 'clone') return;
   const t = line.trim(); if (!t) return;
   const cls = /^▸/.test(t) ? 's' : /^✓/.test(t) ? 'ok' : /^✗/.test(t) || (isErr && /error|fail/i.test(t)) ? 'er' : '';
-  if (cls === 's' && S.run) flap(S.run.step, t.replace(/^▸\s*/, '').replace(/[^A-Za-z0-9 :./-]/g, '').slice(0, 14), { len: 14 });
+  if (cls === 's' && S.run) { const full = t.replace(/^▸\s*/, ''); flap(S.run.step, stepLabel(full), { len: STEP_LEN }); S.run.step.title = full; }
   runLine(line, cls);
   renderTicker(t.replace(/^[▸✓✗•!]\s*/, ''));
 });
