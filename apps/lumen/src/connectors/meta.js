@@ -11,25 +11,32 @@ const ver = (cfg) => '/' + String(cfg.apiVersion || API_VERSION).trim().replace(
 // Which "actions" count as a conversion. Override per connection with the "Result action" field.
 const DEFAULT_RESULTS = ['lead', 'onsite_conversion.lead_grouped', 'offsite_conversion.fb_pixel_lead', 'purchase', 'offsite_conversion.fb_pixel_purchase', 'complete_registration', 'offsite_conversion.fb_pixel_complete_registration'];
 
+const conv = require('../conversions');
 const actAccount = (id) => 'act_' + String(id || '').trim().replace(/^act_/, '').replace(/[^0-9]/g, '');
 
-function sumActions(list, types) {
+// Conversions in one row, counted by family (see conversions.js): a lead reported under several action types counts once,
+// and only real conversion events count. Takes a plan from conversions.metaPlan, or a plain list of action types.
+function sumActions(list, planOrTypes) {
   if (!Array.isArray(list)) return 0;
-  const want = new Set(types);
-  // Meta reports the same lead under several action types; take the largest single match per row
-  // instead of summing them, so a lead isn't counted two or three times.
-  let best = 0;
-  for (const a of list) if (want.has(a.action_type)) best = Math.max(best, +a.value || 0);
-  return best;
+  const plan = Array.isArray(planOrTypes) ? conv.metaPlan({ resultActions: planOrTypes.join(',') }) : planOrTypes;
+  return conv.countMeta(list, plan);
 }
 
-function toRow(r, types) {
+function toRow(r, plan) {
   return {
     campaign_id: r.campaign_id, campaign_name: r.campaign_name, date: r.date_start,
     spend: +r.spend || 0, impressions: +r.impressions || 0, clicks: +r.inline_link_clicks || +r.clicks || 0,
-    conversions: sumActions(r.actions, types), revenue: sumActions(r.action_values, types)
+    conversions: sumActions(r.actions, plan), revenue: sumActions(r.action_values, plan)
   };
 }
+
+async function allPages(url, fetchImpl, max = 60) {
+  const out = [];
+  for (let i = 0; url && i < max; i++) { const b = await get(url, fetchImpl); out.push(...(b.data || [])); url = b.paging && b.paging.next; }
+  return out;
+}
+// The conversion plan for this account (what counts), shared by sync, the Overview and Ads.
+const planFor = (cfg, fetchImpl, force) => conv.fetchMetaPlan(cfg, fetchImpl, { call: (u, _o, f) => get(u, f), all: allPages, base: (c) => GRAPH + ver(c), actAccount }, force);
 
 async function get(url, fetchImpl) {
   const res = await fetchImpl(url);
@@ -47,7 +54,7 @@ module.exports = {
   fields: [
     { key: 'accountId', label: 'Ad account ID', placeholder: '1234567890 (the number after act_)' },
     { key: 'token', label: 'Access token', secret: true, placeholder: 'Needs ads_read' },
-    { key: 'resultActions', label: 'Result action types (optional)', placeholder: 'lead, purchase — blank uses the usual lead/purchase types' },
+    { key: 'resultActions', label: 'Conversions to count (optional)', placeholder: 'Blank: what your ad sets optimize for. Easiest to set on the Conversions page' },
     { key: 'apiVersion', label: 'API version (optional)', placeholder: 'Blank uses ' + API_VERSION }
   ],
 
@@ -60,8 +67,7 @@ module.exports = {
   },
 
   async sync(cfg, { since, until }, fetchImpl = fetch) {
-    const types = (cfg.resultActions || '').split(',').map((s) => s.trim()).filter(Boolean);
-    const use = types.length ? types : DEFAULT_RESULTS;
+    const use = await planFor(cfg, fetchImpl);
     const v = ver(cfg);
     const qs = new URLSearchParams({
       level: 'campaign', time_increment: '1', limit: '500', access_token: cfg.token,
@@ -77,6 +83,6 @@ module.exports = {
     }
     return rows;
   },
-  API_VERSION, DEFAULT_RESULTS,
+  API_VERSION, DEFAULT_RESULTS, planFor,
   _test: { toRow, sumActions, actAccount, ver }
 };

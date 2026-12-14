@@ -129,6 +129,8 @@ function store(db) {
       return out;
     },
 
+    seriesRows: (ws, source, metric, from, to) => q('SELECT dim, date, value FROM series WHERE workspace_id=? AND source=? AND metric=? AND date BETWEEN ? AND ? ORDER BY date', ws, source, metric, from, to),
+
     upsertSnapshot(ws, connectionId, key, source, name, payload) {
       run(`INSERT INTO snapshots (workspace_id,connection_id,key,source,name,fetched_at,payload) VALUES (?,?,?,?,?,?,?)
         ON CONFLICT(connection_id,key) DO UPDATE SET name=excluded.name, fetched_at=excluded.fetched_at, payload=excluded.payload`,

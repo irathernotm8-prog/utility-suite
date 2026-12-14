@@ -1,6 +1,6 @@
 // Meta ad account management: read the campaign tree with results, and make changes through the Marketing API.
 // Pure API calls with an injected fetch. The safety rules (approvals, budget cap, audit trail) live in adsmgr.js.
-const { API_VERSION, DEFAULT_RESULTS, _test: { sumActions, actAccount, ver } } = require('./connectors/meta');
+const { API_VERSION, planFor, _test: { sumActions, actAccount, ver } } = require('./connectors/meta');
 
 const base = (cfg) => `https://graph.facebook.com${ver(cfg)}`;
 const ZERO_DECIMAL = new Set(['JPY', 'KRW', 'VND', 'CLP', 'PYG', 'ISK', 'UGX']);
@@ -40,7 +40,7 @@ function metricsOf(r, types) {
 // Campaigns, ad sets and ads with their results for the window. Budgets are returned in the account currency (not minor units).
 async function fetchTree(cfg, range, f) {
   const acct = actAccount(cfg.accountId), B = base(cfg), tok = encodeURIComponent(cfg.token);
-  const types = (cfg.resultActions || '').split(',').map((x) => x.trim()).filter(Boolean); const use = types.length ? types : DEFAULT_RESULTS;
+  const use = await planFor(cfg, f);
   const info = await call(`${B}/${acct}?fields=name,currency,account_status,timezone_name&access_token=${tok}`, {}, f);
   const off = offsetFor(info.currency);
   const eff = encodeURIComponent(JSON.stringify(['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'IN_PROCESS', 'WITH_ISSUES', 'PENDING_REVIEW', 'DISAPPROVED']));

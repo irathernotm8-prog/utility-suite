@@ -11,6 +11,9 @@ const { makePosts } = require('./posts');
 const adsApi = require('./ads');
 const { makeAds } = require('./adsmgr');
 const inboxApi = require('./inbox');
+const conv = require('./conversions');
+// Every API call goes through this: a timeout, and safe retries for reads (see net.js).
+const fetch = require('./net').robust(globalThis.fetch);
 
 if (process.env.LUMEN_USER_DATA) app.setPath('userData', process.env.LUMEN_USER_DATA);
 if (!app.requestSingleInstanceLock()) { app.quit(); }
@@ -111,6 +114,32 @@ async function pollInbox() {
   } catch (_) { inboxNextPoll = Date.now() + 15 * 60e3; }
 }
 
+const gaCache = new Map();
+// Live GA4 report for the Overview and the Conversions page (2-minute cache).
+async function ga4Data(ws, from, to, force) {
+  const c = S.connections(ws).find((x) => x.kind === 'ga4'); if (!c) throw new Error('Connect Google Analytics 4 in Sources first.');
+  const key = from + '|' + to, hit = gaCache.get(ws); if (!force && hit && hit.key === key && Date.now() - hit.at < 120000) return hit.data;
+  const data = await require('./ga4live').fetchGa4(await resolveConfig(c), { since: from, until: to }, fetch); gaCache.set(ws, { key, at: Date.now(), data }); return data;
+}
+
+// ---- background sync: keeps every source in the active workspace fresh (at most every 6 hours each) ----
+let autoSyncing = false;
+async function autoSync() {
+  if (autoSyncing || !S || S.getSetting('autoSync', true) === false) return;
+  const ws = S.getSetting('activeWorkspace'); if (!ws) return;
+  autoSyncing = true;
+  try {
+    for (const c of S.connections(ws)) {
+      if (c.kind === 'demo' || c.kind === 'meta-pages') continue;
+      const age = c.last_sync ? Date.now() - Date.parse(c.last_sync) : Infinity;
+      if (age < 6 * 3600e3 || (c.status === 'error' && age < 12 * 3600e3 && c.last_sync)) continue;
+      if ((connectors.get(c.kind) || {}).google && !getKey('google.refresh')) continue;
+      try { await syncConnection(c.id, c.kind === 'google-reviews' ? 1 : 30); } catch (_) { /* shown on Sources and in Data health */ }
+      if (win && !win.isDestroyed()) win.webContents.send('lumen:synced', { ws, id: c.id });
+    }
+  } finally { autoSyncing = false; }
+}
+
 // ---- sync ----
 async function syncConnection(id, days = 90) {
   const c = S.connection(id);
@@ -120,7 +149,7 @@ async function syncConnection(id, days = 90) {
   try {
     let res;
     if (c.kind === 'demo') res = impl.generate({ days, end: until });
-    else res = await impl.sync(await resolveConfig(c), { since, until });
+    else res = await impl.sync(await resolveConfig(c), { since, until }, fetch);
     const out = Array.isArray(res) ? { facts: res } : res || {};
     let n = 0;
     if (out.facts) n += S.upsertFacts(c.workspace_id, c.kind, c.id, out.facts);
@@ -176,7 +205,7 @@ function registerIpc() {
         ready: Object.values(connectors.ready).filter((c) => c.kind !== 'demo').map((c) => ({ kind: c.kind, name: c.name, fields: c.fields, category: c.category || 'ads', google: !!c.google })),
         planned: connectors.planned
       },
-      today: localToday(), budgetCap: S.getSetting('budgetCap', 500)
+      today: localToday(), budgetCap: S.getSetting('budgetCap', 500), autoSync: S.getSetting('autoSync', true) !== false
     };
   });
   h('setActive', (id) => { S.setSetting('activeWorkspace', id); inboxNextPoll = 0; setTimeout(pollInbox, 500); });
@@ -203,8 +232,8 @@ function registerIpc() {
     S.updateConnection(id, { label: label || c.label, config: merged, status: 'new' });
   });
   h('connection:remove', (id) => { const c = S.connection(id); if (c) ctxCache.delete(c.workspace_id); S.removeConnection(id); });
-  h('connection:test', async (id) => { const c = S.connection(id); return connectors.get(c.kind).test(await resolveConfig(c)); });
-  h('connection:sync', (id, days) => syncConnection(id, days || 90));
+  h('connection:test', async (id) => { const c = S.connection(id); return connectors.get(c.kind).test(await resolveConfig(c), fetch); });
+  h('connection:sync', (id, days) => { S.setSetting('lastSyncDays.' + id, days || 90); return syncConnection(id, days || 90); });
 
   h('settings:theme', (t) => { S.setSetting('theme', t); applyTheme(t); });
   h('settings:model', (m) => S.setSetting('model', String(m || '').trim() || ai.DEFAULT_MODEL));
@@ -237,12 +266,7 @@ function registerIpc() {
   h('ads:tree', async (ws, from, to, force) => ({ ...(await A.tree(ws, { since: from, until: to }, force)), cap: A.cap(), options: { objectives: Object.entries(adsApi.OBJECTIVES).map(([id, o]) => ({ id, label: o.label, needsPixel: !!o.needsPixel })), ctas: adsApi.CTAS, special: adsApi.SPECIAL } }));
   h('ads:change', (ws, id, patch, opts) => A.change(ws, id, patch, { confirmedActivate: !!(opts && opts.confirmedActivate) }));
   h('ads:insights', (ws, from, to, force) => A.insights(ws, { since: from, until: to }, !!force));
-  const gaCache = new Map();
-  h('ga4:report', async (ws, from, to, force) => {
-    const c = S.connections(ws).find((x) => x.kind === 'ga4'); if (!c) throw new Error('Connect Google Analytics 4 in Sources first.');
-    const key = from + '|' + to, hit = gaCache.get(ws); if (!force && hit && hit.key === key && Date.now() - hit.at < 120000) return hit.data;
-    const data = await require('./ga4live').fetchGa4(await resolveConfig(c), { since: from, until: to }, fetch); gaCache.set(ws, { key, at: Date.now(), data }); return data;
-  });
+  h('ga4:report', (ws, from, to, force) => ga4Data(ws, from, to, force));
   const orgCache = new Map();
   h('ads:organic', async (ws, force) => {
     const hit = orgCache.get(ws); if (!force && hit && Date.now() - hit.at < 120000) return hit.data;
@@ -338,6 +362,83 @@ function registerIpc() {
   h('inbox:setNotes', (ws, text) => S.setSetting('inbox.notes.' + ws, String(text || '').slice(0, 20000)));
   h('inbox:sent', (ws) => S.inboxSent(ws));
 
+  // ---- Conversions: what each source counts, and checks for things counted by mistake ----
+  h('conv:check', async (ws, from, to, force) => {
+    const range = { since: from, until: to }, out = [];
+    for (const c of S.connections(ws)) {
+      if (!['meta', 'ga4', 'google-ads'].includes(c.kind)) continue;
+      const sec = { id: c.id, kind: c.kind, label: c.label };
+      try {
+        if (c.kind === 'meta') { if (force) conv.clearPlans(); const d = await A.insights(ws, range, !!force); Object.assign(sec, d.conversion, { totals: { results: d.totals.results, linkClicks: d.totals.linkClicks, landingViews: d.totals.landingViews, spend: d.totals.spend }, currency: d.account.currency }); }
+        if (c.kind === 'ga4') { if (force) { conv.clearGa4(); gaCache.delete(ws); } const d = await ga4Data(ws, from, to, !!force); Object.assign(sec, d.conversion, { sessions: d.totals.sessions, keyEvents: d.totals.keyEvents }); }
+        if (c.kind === 'google-ads') Object.assign(sec, await connectors.get('google-ads').check(await resolveConfig(c), range, fetch));
+      } catch (e) { sec.error = String(e.message || e); }
+      out.push(sec);
+    }
+    return out;
+  });
+  // value: Meta -> family keys (or [] for automatic); GA4 -> event names ([] = automatic); Google Ads -> action IDs to leave out (null = automatic, [] = none)
+  h('conv:set', async (ws, id, value) => {
+    const c = S.connection(id); if (!c || c.workspace_id !== ws) throw new Error('Source not found.');
+    const list = Array.isArray(value) ? value.map((x) => String(x).trim()).filter(Boolean) : null;
+    const cfg = { ...c.config };
+    if (c.kind === 'meta') cfg.resultActions = (list || []).join(', ');
+    else if (c.kind === 'ga4') cfg.countEvents = (list || []).join(', ');
+    else if (c.kind === 'google-ads') cfg.excludeActions = list === null ? '' : list.length ? list.join(', ') : 'none';
+    else throw new Error('This source has no conversion settings.');
+    S.updateConnection(id, { config: cfg });
+    conv.clearPlans(); conv.clearGa4(); gaCache.delete(ws);
+    syncConnection(id, Math.max(30, S.getSetting('lastSyncDays.' + id, 90))).then(() => { if (win && !win.isDestroyed()) win.webContents.send('lumen:synced', { ws, id }); }).catch(() => {});
+    return true;
+  });
+
+  // ---- Google reviews ----
+  h('reviews', (ws, from, to) => {
+    const snaps = S.snapshots(ws, 'google-reviews').map((x) => ({ ...x.payload, fetched_at: x.fetched_at }));
+    if (!snaps.length) return null;
+    const hist = (metric) => S.seriesRows(ws, 'google-reviews', metric, addDays(from, -400), to);
+    const counts = hist('review_count'), ratings = hist('review_rating');
+    const places = snaps.map((p) => {
+      const mine = counts.filter((r) => r.dim === p.name), before = [...mine].reverse().find((r) => r.date < from);
+      return { ...p, newInWindow: before ? Math.max(0, p.count - before.value) : null, countHistory: mine.filter((r) => r.date >= from), ratingHistory: ratings.filter((r) => r.dim === p.name && r.date >= from) };
+    });
+    const total = places.reduce((a, p) => a + p.count, 0);
+    return { places, total, rating: total ? places.reduce((a, p) => a + p.rating * p.count, 0) / total : 0, fetchedAt: snaps.map((p) => p.fetched_at).sort().pop() };
+  });
+
+  // ---- Dashboard layout (per workspace): which Overview sections show, in what order, and which tiles ----
+  h('layout:get', (ws) => S.getSetting('layout.' + ws, null));
+  h('layout:set', (ws, layout) => { S.setSetting('layout.' + ws, layout && typeof layout === 'object' ? layout : null); });
+
+  // ---- Data health: each source's last sync, errors, and whether its token still works ----
+  h('health', async (ws) => {
+    const rows = [];
+    for (const c of S.connections(ws)) {
+      if (c.kind === 'demo') continue;
+      const r = { id: c.id, kind: c.kind, label: c.label, status: c.status, lastSync: c.last_sync, error: c.last_error };
+      if (c.kind === 'meta' || c.kind === 'meta-pages') {
+        try { const cfg = plainConfig(c); const t = encodeURIComponent(cfg.token || ''); const d = await (await fetch(`https://graph.facebook.com/debug_token?input_token=${t}&access_token=${t}`)).json(); const x = d.data || {};
+          r.token = { valid: !!x.is_valid, expires: x.expires_at ? new Date(x.expires_at * 1000).toISOString() : null, scopes: x.scopes || [], error: d.error ? d.error.message : (x.error && x.error.message) || null }; } catch (e) { r.token = { valid: null, error: e.message }; }
+      }
+      if ((connectors.get(c.kind) || {}).google) r.google = !!getKey('google.refresh');
+      rows.push(r);
+    }
+    return { rows, autoSync: S.getSetting('autoSync', true) !== false };
+  });
+  h('settings:autoSync', (on) => S.setSetting('autoSync', !!on));
+
+  // ---- PDF report of what is on screen (the window switches to its print layout first) ----
+  h('report:pdf', async (title, opts = {}) => {
+    const name = String(title || 'Lumen report').replace(/[^\w .-]+/g, '').trim() || 'Lumen report';
+    const r = await dialog.showSaveDialog(win, { title: 'Save report as PDF', defaultPath: path.join(app.getPath('documents'), name + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const pdf = await win.webContents.printToPDF({ printBackground: true, landscape: !!opts.landscape, pageSize: opts.pageSize || 'Letter', margins: { marginType: 'custom', top: 0.4, bottom: 0.45, left: 0.4, right: 0.4 }, displayHeaderFooter: true,
+      headerTemplate: '<span></span>', footerTemplate: `<div style="font-size:8px;color:#888;width:100%;padding:0 0.4in;display:flex;justify-content:space-between"><span>${name.replace(/[<>&]/g, '')}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>` });
+    fs.writeFileSync(r.filePath, pdf);
+    if (opts.open !== false) shell.openPath(r.filePath);
+    return r.filePath;
+  });
+
   h('analytics', (ws, from, to) => ({
     ga4: S.seriesSummary(ws, 'ga4', from, to), youtube: S.seriesSummary(ws, 'youtube', from, to),
     snapshots: S.snapshots(ws).map((x) => ({ source: x.source, key: x.key, name: x.name, fetched_at: x.fetched_at, ...x.payload }))
@@ -382,6 +483,7 @@ app.whenReady().then(() => {
   createWindow();
   setTimeout(runTick, 4000); setInterval(runTick, 60 * 1000);
   setTimeout(pollInbox, 8000); setInterval(pollInbox, 60 * 1000);
+  setTimeout(autoSync, 20000); setInterval(autoSync, 30 * 60 * 1000);
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

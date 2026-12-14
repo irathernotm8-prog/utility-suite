@@ -43,6 +43,28 @@ window.GUIDE = [
       ['Safety', 'Nothing posts without you pressing Schedule or Post now (Post now asks to confirm). The AI only drafts captions for you to edit; it never posts. Scheduled posts can be unscheduled any time, which cancels them with Meta.'],
       ['Not included yet', 'Videos, Stories, Reels, carousels and editing posts after they are published.']
     ] },
+  { id: 'conversions', title: 'What counts as a conversion', intro: 'Lumen only counts real conversions, and the Conversions page shows exactly what each source counts and anything that looks wrong. It never changes anything in Meta, GA4 or Google Ads.',
+    steps: [
+      ['Meta', 'Meta reports one lead under several names (website pixel, instant form, the “lead” total). Lumen counts each kind of conversion once. By default it counts what your ad sets are optimized for (for example Leads). Clicks, landing page views, engagement, video views and funnel steps like View Content never count, even when Ads Manager calls them “Results” for a Traffic campaign.'],
+      ['Two events for one sign-up', 'If your sign-up fires both Lead and Complete Registration, counting both would count every sign-up twice. Lumen counts one by default and shows the other as “reported but not counted”. Tick it only if it is a different conversion.'],
+      ['Google Analytics', 'Lumen counts your key events except ones that fire on ordinary browsing (page_view, session_start, scroll, click…). It warns when a key event fires in more than half of all sessions, which usually means it fires on page load instead of on the confirmation step.'],
+      ['Google Ads', 'Google’s Conversions column includes every primary conversion action. Lumen leaves out primary actions that aren’t conversions (page views, engagement, outbound clicks) and warns about lead actions that count every conversion after a click.'],
+      ['Change it', 'On the Conversions page, tick what should count and press Save, or Use automatic. Lumen re-syncs that source in the background so past days use the new rule too.']
+    ] },
+  { id: 'reviews', title: 'Google reviews', intro: 'Your star rating, total reviews, new reviews in the selected dates and the latest reviews for each location, on the Overview.',
+    steps: [
+      ['Make an API key', 'In Google Cloud Console (any project, the one from Google sign-in works): APIs & Services → Library → turn on “Places API (New)”. Then Credentials → Create credentials → API key. Restrict it to the Places API (New) and leave application restrictions off.', 'https://console.cloud.google.com/apis/library/places.googleapis.com'],
+      ['Add your locations', 'Sources → Reputation → Google reviews. Paste the key and list your locations one per line, as a name and city (“Lyte Fiber, Kingsville TX”) or a Place ID. Lumen looks each one up and shows what it found when you press Test.'],
+      ['What you get', 'Google shares the rating, the total count and up to five recent reviews per location this way. Lumen saves the count every day, so “new in this window” and trends start filling in from your first sync.'],
+      ['Cost', 'Lumen asks a few times a day per location, which normally stays inside Google’s free monthly usage. Check Google Maps Platform pricing for your account.'],
+      ['Every review, and replying', 'Google’s Business Profile API returns every review and lets you reply, but Google has to approve access first (a request form in Google Cloud). If you get approved, Lumen can be extended to use it.']
+    ] },
+  { id: 'report', title: 'Customize the dashboard and export a PDF', intro: 'Make the Overview yours and share it as a report.',
+    steps: [
+      ['Customize', 'Overview → Customize. Tick the sections you want, move them up and down, put the sidebar on the right, below or hide it, and choose the headline numbers and the Meta and Google Analytics tiles. It is saved for each workspace; Reset to default puts it back.'],
+      ['Export PDF', 'Overview, Analytics and Conversions each have Export PDF. Lumen saves what is on screen as a clean, light, landscape report with the dates and page numbers, then opens it. Pick the breakdown tabs you want before exporting.'],
+      ['Data health', 'Sources → Data health shows when each source last synced, whether its token still works and when it expires. Lumen keeps sources up to date in the background while it is open (Settings → Syncing).']
+    ] },
   { id: 'inbox', title: 'Inbox (Messenger + Instagram DMs)', intro: 'The Inbox tab shows your Page’s Messenger and Instagram conversations and lets the AI draft replies. Nothing is ever sent until you read it and press Approve & send.',
     steps: [
       ['Add messaging permissions', 'It uses the same “Facebook & Instagram posting” source. Meta Business Settings → System users → your Lumen user → make sure the Page has the Messages (or Full control) task, then Generate new token and tick pages_messaging, pages_manage_metadata, pages_read_engagement, pages_show_list, instagram_basic and instagram_manage_messages, plus the posting ones you already use.', 'https://business.facebook.com/settings/system-users'],

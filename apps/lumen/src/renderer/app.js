@@ -69,9 +69,9 @@
   }
 
   async function show(view) {
-    st.view = view;
+    st.view = view; chartReg.clear(); $('#main').scrollTop = 0;
     document.querySelectorAll('#rail [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
-    try { await ({ overview, ads, calendar, inbox, analytics, connections, guide, settings })[view](); } catch (e) { $('#main').innerHTML = `<div class="wrap"><div class="note">${esc(e.message)}</div></div>`; }
+    try { await ({ overview, conversions, ads, calendar, inbox, analytics, connections, guide, settings })[view](); } catch (e) { $('#main').innerHTML = `<div class="wrap"><div class="note">${esc(e.message)}</div></div>`; }
   }
 
   // ---------- Overview ----------
@@ -91,11 +91,18 @@
     landingViews: { l: 'Landing page views', t: 'n', v: (m) => m.landingViews }, cpl: { l: 'Cost / landing view', t: 'm', low: 1, v: (m) => rt(m.spend, m.landingViews) },
     engagement: { l: 'Post engagements', t: 'n', v: (m) => m.engagement }, cpe: { l: 'Cost / engagement', t: 'm', low: 1, v: (m) => rt(m.spend, m.engagement) },
     reactions: { l: 'Reactions', t: 'n', v: (m) => m.reactions }, comments: { l: 'Comments', t: 'n', v: (m) => m.comments }, shares: { l: 'Shares', t: 'n', v: (m) => m.shares }, saves: { l: 'Saves', t: 'n', v: (m) => m.saves },
-    videoViews: { l: 'Video views', t: 'n', v: (m) => m.videoViews }
+    videoViews: { l: 'Video views', t: 'n', v: (m) => m.videoViews },
+    outbound: { l: 'Outbound clicks', t: 'n', v: (m) => m.outbound, note: 'Clicks that left Facebook/Instagram for your site' },
+    uniqueClicks: { l: 'Unique clicks', t: 'n', v: (m) => m.uniqueClicks }, cpuc: { l: 'Cost / unique click', t: 'm', low: 1, v: (m) => rt(m.spend, m.uniqueClicks) },
+    lpvRate: { l: 'Landing view rate', t: 'p', v: (m) => rt(m.landingViews, m.linkClicks, 100), note: 'Link clicks that waited for your page to load' },
+    hook: { l: 'Hook rate', t: 'p', v: (m) => rt(m.videoViews, m.impressions, 100), note: '3-second video plays per impression' },
+    hold: { l: 'Hold rate', t: 'p', v: (m) => rt(m.thruplays, m.videoViews, 100), note: 'ThruPlays per 3-second play' },
+    thruplays: { l: 'ThruPlays', t: 'n', v: (m) => m.thruplays }, cptp: { l: 'Cost / ThruPlay', t: 'm', low: 1, v: (m) => rt(m.spend, m.thruplays) },
+    cpmr: { l: 'Cost / 1,000 reached', t: 'm', low: 1, v: (m) => rt(m.spend, m.reach, 1000) }
   };
-  const TILES = ['spend', 'impressions', 'reach', 'frequency', 'linkClicks', 'ctr', 'cpc', 'cpm', 'results', 'cpr', 'convRate', 'landingViews', 'cpl', 'engagement', 'cpe', 'clicks', 'cpcAll', 'reactions', 'comments', 'shares', 'saves', 'videoViews'];
+  const TILES = ['spend', 'impressions', 'reach', 'frequency', 'linkClicks', 'ctr', 'cpc', 'cpm', 'results', 'cpr', 'convRate', 'landingViews', 'lpvRate', 'cpl', 'outbound', 'uniqueClicks', 'cpuc', 'cpmr', 'engagement', 'cpe', 'clicks', 'cpcAll', 'reactions', 'comments', 'shares', 'saves', 'videoViews', 'hook', 'thruplays', 'hold', 'cptp'];
   const CORE = new Set(['spend', 'impressions', 'reach', 'frequency', 'linkClicks', 'ctr', 'cpc', 'cpm', 'results', 'cpr']);
-  const PICK = ['spend', 'impressions', 'reach', 'linkClicks', 'ctr', 'cpc', 'cpm', 'results', 'cpr', 'engagement', 'landingViews'];
+  const PICK = ['spend', 'impressions', 'reach', 'linkClicks', 'ctr', 'cpc', 'cpm', 'results', 'cpr', 'convRate', 'engagement', 'landingViews', 'lpvRate', 'outbound', 'videoViews', 'hook', 'thruplays'];
   const mval = (k, m) => MET[k].v(m);
   const mfmt = (k, v) => v === null || v === undefined || !isFinite(v) ? '—' : MET[k].t === 'm' ? dm(v) : MET[k].t === 'p' ? v.toFixed(2) + '%' : MET[k].t === 'x' ? v.toFixed(2) : Math.round(v).toLocaleString();
   let dcur = 'USD';
@@ -119,16 +126,16 @@
     const host = $('#deep'), d = st.deep; if (!host || !d) return;
     const T = d.totals, P = d.prevTotals, hasPrev = P.spend > 0 || P.impressions > 0;
     const delta = (k) => { const a = mval(k, T), b = mval(k, P); if (!hasPrev || !b || a === null) return '<span class="d flat">—</span>'; const pc = ((a - b) / b) * 100; if (Math.abs(pc) < 0.5) return '<span class="d flat">flat</span>'; const up = pc > 0, good = k === 'spend' || k === 'frequency' ? null : (MET[k].low ? !up : up); return `<span class="d ${good === null ? 'flat' : good ? 'good' : 'bad'}">${up ? '▲' : '▼'} ${Math.abs(pc).toFixed(1)}%</span>`; };
-    const tiles = TILES.filter((k) => CORE.has(k) || mval(k, T) > 0);
+    const lt = layout().metaTiles, tiles = lt && lt.length ? lt : TILES.filter((k) => CORE.has(k) || mval(k, T) > 0);
     const opts = (sel) => PICK.map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${MET[k].l}</option>`).join('');
-    host.innerHTML = `<div class="card deep"><div class="row between"><div><h2 style="margin:0">Meta ads in depth</h2><p class="sub" style="margin:2px 0 0">${esc(d.account.name)} · ${esc(dcur)} · compared with ${esc(shortDate(d.previous.since))} – ${esc(shortDate(d.previous.until))}</p></div><button class="soft" id="deepRefresh">Refresh</button></div>
+    host.innerHTML = `<div class="card deep"><div class="row between"><div><h2 style="margin:0">Meta ads in depth</h2><p class="sub" style="margin:2px 0 0">${esc(d.account.name)} · ${esc(dcur)} · compared with ${esc(shortDate(d.previous.since))} – ${esc(shortDate(d.previous.until))}</p>${d.conversion ? `<p class="sub" style="margin:2px 0 0;font-size:12px">Results = ${esc(d.conversion.plan.families.map((f) => f.label).join(' + ') || 'nothing yet')} <span class="noprint">· <a href="#" data-go="conversions">what counts?</a></span>${d.conversion.warnings.some((w) => w.level === 'bad' || w.level === 'warn') ? ' · <span class="badtxt">check needed</span>' : ''}</p>` : ''}</div><button class="soft noprint" id="deepRefresh">Refresh</button></div>
       ${d.warnings.length ? `<div class="note" style="margin-top:10px">Some parts could not load: ${esc(d.warnings.join(' · ').slice(0, 300))}</div>` : ''}
       <div class="mtiles">${tiles.map((k) => `<div class="mt" title="${esc(MET[k].note || '')}"><div class="l">${MET[k].l}</div><div class="v">${mfmt(k, mval(k, T))}</div>${delta(k)}<div class="sp" data-k="${k}"></div></div>`).join('')}</div>
       <div class="row between" style="margin-top:18px"><h3 style="margin:0">Trend</h3><div class="row"><label class="inl">Bars <select id="dBar">${opts(D.bar)}</select></label><label class="inl">Line <select id="dLine">${opts(D.line)}</select></label></div></div><div id="dChart" class="chartbox"></div>
       <div class="row between" style="margin-top:18px"><h3 style="margin:0">Breakdowns</h3><div class="seg" id="dTabs">${[['age', 'Age & gender'], ['placement', 'Placement'], ['device', 'Device'], ['region', 'Region'], ['hour', 'Time of day'], ['weekday', 'Day of week'], ['campaigns', 'Campaigns'], ['adsets', 'Ad sets'], ['ads', 'Ads'], ['actions', 'Conversions'], ['quality', 'Ad quality']].map(([k, l]) => `<button data-t="${k}" class="${D.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div id="dBody"></div></div>`;
     for (const sp of host.querySelectorAll('.sp')) sp.append(Charts.spark(d.daily.map((x) => mval(sp.dataset.k, x) || 0), 'var(--c1)'));
-    const chart = () => { const A = D.bar, B = D.line, ser = d.daily.map((x) => ({ date: x.date, a: mval(A, x) || 0, b: mval(B, x) || 0 })); Charts.daily($('#dChart'), ser, fmt, { a: { key: 'a', label: MET[A].l, fmt: (v) => mfmt(A, v) }, b: { key: 'b', label: MET[B].l, fmt: (v) => mfmt(B, v) } }); };
+    const chart = () => { const A = D.bar, B = D.line, ser = d.daily.map((x) => ({ date: x.date, a: mval(A, x) || 0, b: mval(B, x) || 0 })); dailyChart($('#dChart'), ser, fmt, { a: { key: 'a', label: MET[A].l, fmt: (v) => mfmt(A, v) }, b: { key: 'b', label: MET[B].l, fmt: (v) => mfmt(B, v) } }); };
     if (d.daily.length) chart(); else $('#dChart').innerHTML = '<div class="empty">No daily data in this window.</div>';
     $('#dBar').onchange = (e) => { D.bar = e.target.value; chart(); }; $('#dLine').onchange = (e) => { D.line = e.target.value; chart(); };
     $('#deepRefresh').onclick = () => deepDive(true);
@@ -196,7 +203,7 @@
   const GM = {
     sessions: { l: 'Sessions', t: 'n', v: (m) => m.sessions }, users: { l: 'Users', t: 'n', v: (m) => m.users }, newUsers: { l: 'New users', t: 'n', v: (m) => m.newUsers },
     newShare: { l: 'New user share', t: 'p', v: (m) => rt(m.newUsers, m.users, 100) }, engaged: { l: 'Engaged sessions', t: 'n', v: (m) => m.engaged },
-    engRate: { l: 'Engagement rate', t: 'p', v: (m) => rt(m.engaged, m.sessions, 100) }, keyEvents: { l: 'Key events', t: 'n', v: (m) => m.keyEvents },
+    engRate: { l: 'Engagement rate', t: 'p', v: (m) => rt(m.engaged, m.sessions, 100) }, keyEvents: { l: 'Conversions (key events)', t: 'n', v: (m) => m.keyEvents, note: 'Key events Lumen counts as conversions (browsing events like page_view are left out)' },
     keRate: { l: 'Key event rate', t: 'p', v: (m) => rt(m.keyEvents, m.sessions, 100), note: 'Key events per session' }, revenue: { l: 'Revenue', t: 'r', v: (m) => m.revenue },
     pageviews: { l: 'Page views', t: 'n', v: (m) => m.pageviews }, avgDuration: { l: 'Avg. session', t: 'd', v: (m) => m.avgDuration }, bounceRate: { l: 'Bounce rate', t: 'f', low: 1, v: (m) => m.bounceRate }
   };
@@ -217,11 +224,11 @@
     const T = gnorm(d.totals), P = gnorm(d.prevTotals), hasPrev = P.sessions > 0;
     const gv = (k, m) => GM[k].v(m);
     const delta = (k) => { const a = gv(k, T), b = gv(k, P); if (!hasPrev || !b || a === null || a === undefined) return '<span class="d flat">—</span>'; const pc = ((a - b) / b) * 100; if (Math.abs(pc) < 0.5) return '<span class="d flat">flat</span>'; const up = pc > 0, good = GM[k].low ? !up : up; return `<span class="d ${good ? 'good' : 'bad'}">${up ? '▲' : '▼'} ${Math.abs(pc).toFixed(1)}%</span>`; };
-    const tiles = GTILES.filter((k) => ['sessions', 'users', 'newUsers', 'newShare', 'engaged', 'engRate', 'keyEvents', 'keRate'].includes(k) || (gv(k, T) || 0) > 0);
+    const lg = layout().gaTiles, tiles = lg && lg.length ? lg : GTILES.filter((k) => ['sessions', 'users', 'newUsers', 'newShare', 'engaged', 'engRate', 'keyEvents', 'keRate'].includes(k) || (gv(k, T) || 0) > 0);
     const opts = (sel) => GPICK.map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${GM[k].l}</option>`).join('');
     const vis = d.visitors.find((x) => x.name === 'new') || {}, ret = d.visitors.find((x) => x.name === 'returning') || {}, vt = (vis.sessions || 0) + (ret.sessions || 0) || 1;
     const dly = (d.daily || []).map((x) => ({ ...x, users: x.users, engaged: x.engaged, revenue: x.revenue }));
-    host.innerHTML = `<div class="card deep"><div class="row between"><div><h2 style="margin:0">Website traffic · Google Analytics</h2><p class="sub" style="margin:2px 0 0">Property ${esc(d.property)} · compared with ${esc(shortDate(d.previous.since))} – ${esc(shortDate(d.previous.until))}</p></div><button class="soft" id="gaRefresh">Refresh</button></div>
+    host.innerHTML = `<div class="card deep"><div class="row between"><div><h2 style="margin:0">Website traffic · Google Analytics</h2><p class="sub" style="margin:2px 0 0">Property ${esc(d.property)} · compared with ${esc(shortDate(d.previous.since))} – ${esc(shortDate(d.previous.until))}</p></div><button class="soft noprint" id="gaRefresh">Refresh</button></div>
       ${d.warnings.length ? `<div class="note" style="margin-top:10px">Some parts could not load: ${esc(d.warnings.join(' · ').slice(0, 300))}</div>` : ''}
       <div class="mtiles">${tiles.map((k) => `<div class="mt" title="${esc(GM[k].note || '')}"><div class="l">${GM[k].l}</div><div class="v">${gfmt(k, gv(k, T))}</div>${delta(k)}<div class="sp" data-k="${k}"></div></div>`).join('')}</div>
       ${vis.sessions || ret.sessions ? `<div class="nvr"><div><small>New visitors</small><b>${Math.round(vis.sessions || 0).toLocaleString()} sessions</b><span>${(((vis.sessions || 0) / vt) * 100).toFixed(0)}% · ${Math.round(vis.keyEvents || 0)} key events</span></div><div class="nvbar"><i style="width:${((vis.sessions || 0) / vt) * 100}%"></i></div><div><small>Returning visitors</small><b>${Math.round(ret.sessions || 0).toLocaleString()} sessions</b><span>${(((ret.sessions || 0) / vt) * 100).toFixed(0)}% · ${Math.round(ret.keyEvents || 0)} key events</span></div></div>` : ''}
@@ -230,7 +237,7 @@
       <div class="seg" id="gTabs" style="margin-top:10px">${[['channels', 'Channels'], ['cities', 'Cities'], ['regions', 'Regions'], ['sources', 'Source / medium'], ['campaigns', 'Campaigns'], ['pages', 'Landing pages'], ['devices', 'Devices'], ['events', 'Key events']].map(([k, l]) => `<button data-t="${k}" class="${G.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="gBody"></div></div>`;
     for (const sp of host.querySelectorAll('.sp')) sp.append(Charts.spark(dly.map((x) => gv(sp.dataset.k, x) || 0), 'var(--c2)'));
-    const chart = () => { const A = G.bar, B = G.line, ser = dly.map((x) => ({ date: x.date, a: gv(A, x) || 0, b: gv(B, x) || 0 })); Charts.daily($('#gChart'), ser, fmt, { a: { key: 'a', label: GM[A].l, fmt: (v) => gfmt(A, v) }, b: { key: 'b', label: GM[B].l, fmt: (v) => gfmt(B, v) } }); };
+    const chart = () => { const A = G.bar, B = G.line, ser = dly.map((x) => ({ date: x.date, a: gv(A, x) || 0, b: gv(B, x) || 0 })); dailyChart($('#gChart'), ser, fmt, { a: { key: 'a', label: GM[A].l, fmt: (v) => gfmt(A, v) }, b: { key: 'b', label: GM[B].l, fmt: (v) => gfmt(B, v) } }); };
     if (dly.length) chart(); else $('#gChart').innerHTML = '<div class="empty">No daily data in this window.</div>';
     $('#gBar').onchange = (e) => { G.bar = e.target.value; chart(); }; $('#gLine').onchange = (e) => { G.line = e.target.value; chart(); };
     $('#gaRefresh').onclick = () => ga4Dive(true);
@@ -272,24 +279,27 @@
   const sc = (id, title, body, extra = '') => `<div class="card side" id="${id}"><div class="row between"><h2>${title}</h2>${extra}</div>${body}</div>`;
   function sideInit(conns, from, to) {
     const side = $('#side'); if (!side) return;
-    const has = (k) => conns.some((c) => c.kind === k);
-    side.innerHTML = `<div id="sFunnel"></div><div id="sVideo"></div><div id="sTop"></div>${has('meta-pages') ? sc('sOrg', 'Page &amp; Instagram', '<p class="sub">Loading…</p>') : ''}${has('ga4') || has('youtube') ? sc('sAfter', 'After the click', '<p class="sub">Loading…</p>') : ''}`;
-    if (has('meta-pages')) organic(false);
-    if (has('ga4') || has('youtube')) afterClick(from, to);
+    const has = (k) => conns.some((c) => c.kind === k), L = layout();
+    const html = { funnel: '<div id="sFunnel"></div>', video: '<div id="sVideo"></div>', top: '<div id="sTop"></div>',
+      organic: has('meta-pages') ? sc('sOrg', 'Page &amp; Instagram', '<p class="sub">Loading…</p>') : '', after: has('ga4') || has('youtube') ? sc('sAfter', 'After the click', '<p class="sub">Loading…</p>') : '' };
+    side.innerHTML = L.side.filter(shown).map((k) => html[k]).join('');
+    if (has('meta-pages') && shown('organic')) organic(false);
+    if ((has('ga4') || has('youtube')) && shown('after')) afterClick(from, to);
     drawSideMeta();
   }
   function drawSideMeta() {
-    const d = st.deep; if (!d || !$('#sFunnel')) return; const T = d.totals;
+    const d = st.deep; if (!d || !$('#side')) return; const T = d.totals;
+    const put = (id, html) => { const el = $('#' + id); if (el) el.innerHTML = html; };
     const steps = [['Impressions', T.impressions], ['Link clicks', T.linkClicks], ['Landing page views', T.landingViews], ['Results', T.results]].filter(([, v], i) => i < 2 || v > 0);
     const lg = (v) => Math.log10(v + 1), top = lg(steps[0][1]) || 1;
-    $('#sFunnel').innerHTML = steps[0][1] ? sc('sf', 'Funnel', steps.map(([l, v], i) => { const prev = i ? steps[i - 1][1] : null; return `<div class="fn"><div class="row between"><span>${l}</span><b>${Math.round(v).toLocaleString()}</b></div><div class="bar"><i style="width:${Math.max(3, (lg(v) / top) * 100)}%"></i></div>${prev ? `<small>${((v / prev) * 100).toFixed(prev > 1e4 ? 2 : 1)}% of ${steps[i - 1][0].toLowerCase()}</small>` : ''}</div>`; }).join('') + '<p class="sub" style="font-size:11px;margin:8px 0 0">Bars use a log scale so every step stays visible.</p>') : '';
-    $('#sVideo').innerHTML = T.videoViews > 0 || T.thruplays > 0 ? sc('sv', 'Video', (() => { const base = T.videoViews || T.thruplays || 1; const r = [['3-sec plays', T.videoViews], ['25% watched', T.p25], ['50% watched', T.p50], ['75% watched', T.p75], ['95% watched', T.p95], ['ThruPlays', T.thruplays]].filter(([, v]) => v > 0); return r.map(([l, v]) => `<div class="fn"><div class="row between"><span>${l}</span><b>${Math.round(v).toLocaleString()}</b></div><div class="bar"><i style="width:${Math.min(100, (v / base) * 100)}%"></i></div></div>`).join('') + (T.thruplays && T.spend ? `<p class="sub" style="font-size:12px;margin:8px 0 0">${dm(T.spend / T.thruplays)} per ThruPlay</p>` : ''); })()) : '';
+    put('sFunnel', steps[0][1] ? sc('sf', 'Funnel', steps.map(([l, v], i) => { const prev = i ? steps[i - 1][1] : null; return `<div class="fn"><div class="row between"><span>${l}</span><b>${Math.round(v).toLocaleString()}</b></div><div class="bar"><i style="width:${Math.max(3, (lg(v) / top) * 100)}%"></i></div>${prev ? `<small>${((v / prev) * 100).toFixed(prev > 1e4 ? 2 : 1)}% of ${steps[i - 1][0].toLowerCase()}</small>` : ''}</div>`; }).join('') + '<p class="sub" style="font-size:11px;margin:8px 0 0">Bars use a log scale so every step stays visible. Results are real conversions only.</p>') : '');
+    put('sVideo', T.videoViews > 0 || T.thruplays > 0 ? sc('sv', 'Video', (() => { const base = T.videoViews || T.thruplays || 1; const r = [['3-sec plays', T.videoViews], ['25% watched', T.p25], ['50% watched', T.p50], ['75% watched', T.p75], ['95% watched', T.p95], ['ThruPlays', T.thruplays]].filter(([, v]) => v > 0); return r.map(([l, v]) => `<div class="fn"><div class="row between"><span>${l}</span><b>${Math.round(v).toLocaleString()}</b></div><div class="bar"><i style="width:${Math.min(100, (v / base) * 100)}%"></i></div></div>`).join('') + (T.thruplays && T.spend ? `<p class="sub" style="font-size:12px;margin:8px 0 0">${dm(T.spend / T.thruplays)} per ThruPlay</p>` : ''); })()) : '');
     const TM = ['results', 'cpr', 'spend', 'impressions', 'reach', 'frequency', 'linkClicks', 'ctr', 'cpc', 'cpm', 'clicks', 'cpcAll', 'engagement', 'landingViews', 'cpl', 'convRate'];
     const m = TOPAD.metric, low = !!MET[m].low, minImp = 500;
     const pool = d.ads.filter((a) => a.spend > 0 && (!low || a.impressions >= minImp) && mval(m, a) !== null && isFinite(mval(m, a)) && (!low || mval(m, a) > 0));
     const ads = pool.sort((a, b) => (low ? mval(m, a) - mval(m, b) : mval(m, b) - mval(m, a))).slice(0, 8), mx = Math.max(...ads.map((a) => mval(m, a)), 1e-9);
-    $('#sTop').innerHTML = d.ads.length ? sc('st', 'Top ads', (ads.length ? ads.map((a) => { const v = mval(m, a); const w = low ? (1 - (v - mval(m, ads[0])) / (Math.max(...ads.map((x) => mval(m, x))) - mval(m, ads[0]) || 1) * .8) : v / mx; return `<div class="fn"><div class="row between"><span class="nt" title="${esc(a.name)}">${esc(a.name)}</span><b>${mfmt(m, v)}</b></div><div class="bar"><i style="width:${Math.max(4, w * 100)}%"></i></div><small>${dm(a.spend)} spent · ${Math.round(a.results)} results · ${a.linkClicks.toLocaleString()} link clicks · ${mfmt('ctr', mval('ctr', a))} CTR · ${mfmt('cpc', mval('cpc', a))} CPC</small></div>`; }).join('') : '<p class="sub">No ads with enough data for this metric.</p>') + (low ? `<p class="sub" style="font-size:11px;margin:6px 0 0">Lower is better. Ads under ${minImp} impressions are left out.</p>` : ''),
-      `<label class="inl">Rank by <select id="topMetric">${TM.map((k) => `<option value="${k}" ${k === m ? 'selected' : ''}>${MET[k].l}</option>`).join('')}</select></label>`) : '';
+    put('sTop', d.ads.length ? sc('st', 'Top ads', (ads.length ? ads.map((a) => { const v = mval(m, a); const w = low ? (1 - (v - mval(m, ads[0])) / (Math.max(...ads.map((x) => mval(m, x))) - mval(m, ads[0]) || 1) * .8) : v / mx; return `<div class="fn"><div class="row between"><span class="nt" title="${esc(a.name)}">${esc(a.name)}</span><b>${mfmt(m, v)}</b></div><div class="bar"><i style="width:${Math.max(4, w * 100)}%"></i></div><small>${dm(a.spend)} spent · ${Math.round(a.results)} results · ${a.linkClicks.toLocaleString()} link clicks · ${mfmt('ctr', mval('ctr', a))} CTR · ${mfmt('cpc', mval('cpc', a))} CPC</small></div>`; }).join('') : '<p class="sub">No ads with enough data for this metric.</p>') + (low ? `<p class="sub" style="font-size:11px;margin:6px 0 0">Lower is better. Ads under ${minImp} impressions are left out.</p>` : ''),
+      `<label class="inl">Rank by <select id="topMetric">${TM.map((k) => `<option value="${k}" ${k === m ? 'selected' : ''}>${MET[k].l}</option>`).join('')}</select></label>`) : '');
     const tmSel = $('#topMetric'); if (tmSel) tmSel.onchange = (e) => { TOPAD.metric = e.target.value; drawSideMeta(); };
   }
   async function organic(force) {
@@ -326,58 +336,142 @@
     $('#goAn').onclick = () => show('analytics');
   }
 
+  // ---------- Overview layout (Customize): sections, order, tiles; saved per workspace ----------
+  const SECTIONS = { kpis: 'Headline numbers', trend: 'Daily spend & conversions + by source', meta: 'Meta ads in depth', ga4: 'Website traffic (Google Analytics)', reviews: 'Google reviews', campaigns: 'Campaigns table' };
+  const SIDES = { funnel: 'Funnel', video: 'Video', top: 'Top ads', organic: 'Page & Instagram', after: 'After the click' };
+  const KPI = {
+    spend: { l: 'Spend', v: (c) => c.spend, f: (v) => fmt.money(v), neutral: true, color: 'var(--c1)', key: 'spend' },
+    conversions: { l: 'Conversions', v: (c) => c.conversions, f: (v) => fmt.num(v), color: 'var(--c2)', key: 'conversions' },
+    cpa: { l: 'Cost per conversion', v: (c) => (c.conversions ? c.spend / c.conversions : 0), f: (v) => (v ? fmt.money(v) : '—'), low: true, color: 'var(--c1)', ser: (d) => (d.conversions ? d.spend / d.conversions : 0) },
+    ctr: { l: 'Click-through rate', v: (c) => (c.impressions ? (c.clicks / c.impressions) * 100 : 0), f: (v) => fmt.pct(v), color: 'var(--c2)', ser: (d) => (d.impressions ? (d.clicks / d.impressions) * 100 : 0) },
+    impressions: { l: 'Impressions', v: (c) => c.impressions, f: (v) => fmt.num(v), color: 'var(--c1)', key: 'impressions' },
+    clicks: { l: 'Clicks', v: (c) => c.clicks, f: (v) => fmt.num(v), color: 'var(--c2)', key: 'clicks' },
+    cpc: { l: 'Cost per click', v: (c) => (c.clicks ? c.spend / c.clicks : 0), f: (v) => (v ? fmt.money(v) : '—'), low: true, color: 'var(--c1)', ser: (d) => (d.clicks ? d.spend / d.clicks : 0) },
+    cvr: { l: 'Conversion rate', v: (c) => (c.clicks ? (c.conversions / c.clicks) * 100 : 0), f: (v) => fmt.pct(v), color: 'var(--c2)', ser: (d) => (d.clicks ? (d.conversions / d.clicks) * 100 : 0) },
+    revenue: { l: 'Conversion value', v: (c) => c.revenue || 0, f: (v) => fmt.money(v), color: 'var(--c2)', key: 'revenue' },
+    roas: { l: 'Return on ad spend', v: (c) => (c.spend ? (c.revenue || 0) / c.spend : 0), f: (v) => (v ? v.toFixed(2) + '×' : '—'), color: 'var(--c1)', ser: (d) => (d.spend ? (d.revenue || 0) / d.spend : 0) }
+  };
+  const LAYOUT0 = { main: ['kpis', 'trend', 'meta', 'ga4', 'reviews', 'campaigns'], side: ['funnel', 'video', 'top', 'organic', 'after'], hidden: [], kpis: ['spend', 'conversions', 'cpa', 'ctr'], metaTiles: null, gaTiles: null, sidebar: 'right' };
+  function layout() {
+    const L = { ...LAYOUT0, ...(st.layout || {}) };
+    const fill = (list, all) => [...list.filter((k) => all.includes(k)), ...all.filter((k) => !list.includes(k))];
+    L.main = fill(L.main || [], LAYOUT0.main); L.side = fill(L.side || [], LAYOUT0.side);
+    L.kpis = (L.kpis || []).filter((k) => KPI[k]); if (!L.kpis.length) L.kpis = LAYOUT0.kpis;
+    return L;
+  }
+  const shown = (k) => !layout().hidden.includes(k);
+
   async function overview() {
     const main = $('#main');
     if (!st.ws) { main.innerHTML = '<div class="wrap empty">Create a workspace to begin.</div>'; return; }
     const { from, to } = getRange();
-    const s = st.sum = await lumen.summary(st.ws, from, to);
-    const c = s.current, p = s.previous;
-    const hasData = s.campaigns.length > 0;
-    const cpl = (x) => (x.conversions ? x.spend / x.conversions : 0);
-    const ctr = (x) => (x.impressions ? (x.clicks / x.impressions) * 100 : 0);
-    const kp = [
-      { l: 'Spend', v: fmt.money(c.spend), cur: c.spend, prev: p.spend, key: 'spend', lowerBetter: false, color: 'var(--c1)', neutral: true },
-      { l: 'Conversions', v: fmt.num(c.conversions), cur: c.conversions, prev: p.conversions, key: 'conversions', color: 'var(--c2)' },
-      { l: 'Cost per conversion', v: c.conversions ? fmt.money(cpl(c)) : '—', cur: cpl(c), prev: cpl(p), lowerBetter: true, color: 'var(--c1)', series: s.series.map((d) => (d.conversions ? d.spend / d.conversions : 0)) },
-      { l: 'Click-through rate', v: fmt.pct(ctr(c)), cur: ctr(c), prev: ctr(p), color: 'var(--c2)', series: s.series.map((d) => (d.impressions ? (d.clicks / d.impressions) * 100 : 0)) }
-    ];
-    const delta = (k) => {
-      if (!k.prev) return '<span class="d flat">no prior period</span>';
-      const pc = ((k.cur - k.prev) / k.prev) * 100; if (Math.abs(pc) < 0.5) return '<span class="d flat">flat vs previous</span>';
-      const up = pc > 0, good = k.neutral ? null : (k.lowerBetter ? !up : up);
+    const [s, lay] = await Promise.all([lumen.summary(st.ws, from, to), st.layoutWs === st.ws ? Promise.resolve(st.layout) : lumen.layoutGet(st.ws).catch(() => null)]);
+    st.sum = s; st.layout = lay; st.layoutWs = st.ws; chartReg.clear();
+    const L = layout(), c = s.current, p = s.previous, hasData = s.campaigns.length > 0;
+    const delta = (k, cur, prev) => {
+      if (!prev) return '<span class="d flat">no prior period</span>';
+      const pc = ((cur - prev) / prev) * 100; if (Math.abs(pc) < 0.5) return '<span class="d flat">flat vs previous</span>';
+      const up = pc > 0, good = k.neutral ? null : (k.low ? !up : up);
       return `<span class="d ${good === null ? 'flat' : good ? 'good' : 'bad'}">${up ? '▲' : '▼'} ${Math.abs(pc).toFixed(1)}% vs previous ${s.span} day${s.span === 1 ? '' : 's'}</span>`;
     };
     const maxSpend = Math.max(...s.bySource.map((b) => b.spend), 1);
-    const sources = s.bySource.map((b) => `<div class="src"><span>${esc(b.source === 'demo' ? 'Demo data' : b.source)}</span><b>${fmt.money(b.spend)}</b></div><div class="bar"><i style="width:${(b.spend / maxSpend) * 100}%"></i></div>`).join('') || '<div class="sub">No sources yet.</div>';
-
-    main.innerHTML = `<div class="wrap xl">
-      <div class="row between"><div><h1>Overview</h1><p class="sub">${esc(from)} → ${esc(to)}${s.latestData ? ' · latest data ' + esc(s.latestData) : ''}</p></div>
-        ${rangePicker()}</div>
+    const sources = s.bySource.map((b) => `<div class="src"><span>${esc(b.source === 'demo' ? 'Demo data' : b.source === 'meta' ? 'Meta' : b.source === 'google-ads' ? 'Google Ads' : b.source)}</span><b>${fmt.money(b.spend)}</b></div><div class="bar"><i style="width:${(b.spend / maxSpend) * 100}%"></i></div><div class="sub" style="font-size:12px;margin:2px 0 10px">${fmt.num(b.conversions || 0)} conversions${b.conversions ? ' · ' + fmt.money(b.spend / b.conversions) + ' each' : ''}</div>`).join('') || '<div class="sub">No sources yet.</div>';
+    const block = {
+      kpis: () => `<div class="kpis n${L.kpis.length}">${L.kpis.map((k, i) => { const K = KPI[k]; return `<div class="card kpi" ${k === 'conversions' || k === 'cpa' ? 'title="Only real conversions count (see the Conversions page)"' : ''}><div class="l">${K.l}${k === 'conversions' ? ' <a href="#" class="why" data-go="conversions">what counts?</a>' : ''}</div><div class="v">${K.f(K.v(c))}</div>${delta(K, K.v(c), K.v(p))}<div class="sp" data-i="${i}"></div></div>`; }).join('')}</div>`,
+      trend: () => `<div class="grid2"><div class="card"><div class="row between"><h2>Daily spend &amp; conversions</h2><div class="legend"><span><i style="background:var(--c1)"></i>Spend</span><span><i style="background:var(--c2)"></i>Conversions</span></div></div><div class="chartbox" id="chart"></div></div><div class="card"><h2>By source</h2>${sources}</div></div>`,
+      meta: () => '<div id="deep"></div>', ga4: () => '<div id="ga"></div>', reviews: () => '<div id="rev"></div>',
+      campaigns: () => '<div class="card"><div class="row between"><h2>Campaigns</h2><button class="soft" id="campCopy">Copy table</button></div><div id="tbl"></div></div>'
+    };
+    const side = L.sidebar !== 'off' && L.side.some(shown);
+    main.innerHTML = `<div class="wrap xl" id="report">
+      <div class="printhead"><b>${esc((st.boot.workspaces.find((w) => w.id === st.ws) || {}).name || 'Lumen')}</b> · Overview · ${esc(shortDate(from))} – ${esc(shortDate(to))}<span>Generated ${esc(new Date().toLocaleString())}</span></div>
+      <div class="row between pagehead"><div><h1>Overview</h1><p class="sub">${esc(from)} → ${esc(to)}${s.latestData ? ' · latest data ' + esc(s.latestData) : ''}</p></div>
+        <div class="row noprint">${rangePicker()}<button class="soft" id="custBtn">Customize</button><button class="soft" id="pdfBtn">Export PDF</button></div></div>
       ${s.earliestData && from < s.earliestData ? `<div class="note">Synced data starts ${esc(shortDate(s.earliestData))}. To see earlier days, choose more history under Sources and sync again.</div>` : ''}
       ${hasData ? '' : '<div class="note">No data in this window yet. Add a source, or sync an existing one, in Sources.</div>'}
       ${(st.boot.workspaces.find((w) => w.id === st.ws) || {}).demo ? '<div class="note">This is generated demo data so you can see how Lumen looks. Create a new workspace and connect Meta to see your own numbers.</div>' : ''}
-      <div class="ovgrid"><div class="ovmain">
-      <div class="kpis">${kp.map((k, i) => `<div class="card kpi"><div class="l">${k.l}</div><div class="v">${k.v}</div>${delta(k)}<div class="sp" data-i="${i}"></div></div>`).join('')}</div>
-      <div class="grid2">
-        <div class="card"><div class="row between"><h2>Daily spend &amp; conversions</h2><div class="legend"><span><i style="background:var(--c1)"></i>Spend</span><span><i style="background:var(--c2)"></i>Conversions</span></div></div><div class="chartbox" id="chart"></div></div>
-        <div class="card"><h2>By source</h2>${sources}</div>
-      </div>
-      <div id="deep"></div>
-      <div id="ga"></div>
-      <div class="card"><h2>Campaigns</h2><div id="tbl"></div></div></div>
-      <aside class="ovside" id="side"></aside></div></div>`;
-
-    kp.forEach((k, i) => {
-      const vals = k.series || s.series.map((d) => d[k.key]);
-      $(`.sp[data-i="${i}"]`).append(Charts.spark(vals, k.color));
-    });
-    Charts.daily($('#chart'), s.series, fmt);
-    drawTable();
+      <div class="ovgrid ${side ? 'side-' + L.sidebar : 'side-off'}"><div class="ovmain">${L.main.filter(shown).map((k) => block[k]()).join('')}</div>
+      ${side ? '<aside class="ovside" id="side"></aside>' : ''}</div></div>`;
+    if (shown('kpis')) L.kpis.forEach((k, i) => { const K = KPI[k]; $(`.sp[data-i="${i}"]`).append(Charts.spark(s.series.map((d) => (K.ser ? K.ser(d) : d[K.key] || 0)), K.color)); });
+    if (shown('trend')) dailyChart($('#chart'), s.series, fmt);
+    if (shown('campaigns')) drawTable();
     wireRange(overview);
+    $('#custBtn').onclick = customize;
+    $('#pdfBtn').onclick = () => exportPdf('Overview');
+    main.onclick = (e) => { const g = e.target.closest('[data-go]'); if (g) { e.preventDefault(); show(g.dataset.go); } };
     const conns = await lumen.connections(st.ws); st.conns = conns;
-    if (conns.some((x) => x.kind === 'meta')) deepDive();
-    if (conns.some((x) => x.kind === 'ga4')) ga4Dive();
-    sideInit(conns, from, to);
+    if (shown('meta') && conns.some((x) => x.kind === 'meta')) deepDive(); else if (side && conns.some((x) => x.kind === 'meta')) lumen.adsInsights(st.ws, from, to, false).then((d) => { st.deep = d; dcur = d.account.currency || 'USD'; drawSideMeta(); }).catch(() => {});
+    if (shown('ga4') && conns.some((x) => x.kind === 'ga4')) ga4Dive();
+    if (shown('reviews')) reviewsPanel(conns, from, to);
+    if (side) sideInit(conns, from, to);
+  }
+
+  // Charts redraw at the new width when the window is resized.
+  const chartReg = new Map();
+  function dailyChart(box, ...args) { if (!box) return; Charts.daily(box, ...args); chartReg.set(box.id || box, () => { if (box.isConnected) Charts.daily(box, ...args); }); }
+  let rsz; window.addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { for (const [k, f] of chartReg) { f(); if (typeof k !== 'string' && !k.isConnected) chartReg.delete(k); } }, 200); });
+
+  // ---------- Customize the Overview ----------
+  function customize() {
+    const L = layout(), m = $('#modal'); m.hidden = false;
+    const draft = { ...L, main: [...L.main], side: [...L.side], hidden: [...L.hidden], kpis: [...L.kpis], metaTiles: L.metaTiles ? [...L.metaTiles] : null, gaTiles: L.gaTiles ? [...L.gaTiles] : null };
+    const list = (key, names) => draft[key].map((k, i) => `<div class="custrow"><label class="chk"><input type="checkbox" data-vis="${k}" ${draft.hidden.includes(k) ? '' : 'checked'}> ${esc(names[k])}</label><span><button class="ghost" data-mv="${key}|${i}|-1" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="ghost" data-mv="${key}|${i}|1" ${i < draft[key].length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button></span></div>`).join('');
+    const tiles = (key, cat, def) => { const on = draft[key] || def; return `<div class="tilepick">${Object.keys(cat).map((k) => `<label class="chk"><input type="checkbox" data-tile="${key}|${k}" ${on.includes(k) ? 'checked' : ''}> ${esc(cat[k].l)}</label>`).join('')}</div>`; };
+    const draw = () => {
+      m.innerHTML = `<div class="sheet wide" role="dialog" aria-label="Customize the Overview"><div class="row between"><h2>Customize the Overview</h2><button class="ghost" id="cuClose" aria-label="Close">✕</button></div>
+        <p class="sub" style="margin:0 0 12px">Pick what shows and in what order. Saved for this workspace.</p>
+        <div class="cols2" style="gap:22px;align-items:start"><div>
+          <h3 class="h3">Main column</h3>${list('main', SECTIONS)}
+          <h3 class="h3">Sidebar</h3><div class="seg" id="cuSide">${[['right', 'On the right'], ['bottom', 'Below'], ['off', 'Hidden']].map(([k, l]) => `<button data-sb="${k}" class="${draft.sidebar === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <div style="margin-top:10px">${list('side', SIDES)}</div></div>
+          <div><h3 class="h3">Headline numbers</h3>${tiles('kpis', KPI, LAYOUT0.kpis)}
+          <h3 class="h3">Meta tiles <small class="sub">(none ticked = automatic)</small></h3>${tiles('metaTiles', MET, [])}
+          <h3 class="h3">Google Analytics tiles <small class="sub">(none ticked = automatic)</small></h3>${tiles('gaTiles', GM, [])}</div></div>
+        <div class="row end" style="margin-top:16px"><button class="ghost" id="cuReset">Reset to default</button><span class="grow"></span><button class="soft" id="cuCancel">Cancel</button><button class="primary" id="cuSave">Save</button></div></div>`;
+    };
+    draw();
+    const close = () => { m.hidden = true; m.innerHTML = ''; };
+    m.onclick = async (e) => {
+      if (e.target === m || e.target.closest('#cuClose') || e.target.closest('#cuCancel')) return close();
+      const mv = e.target.closest('[data-mv]'); if (mv) { const [key, i, d] = mv.dataset.mv.split('|'), a = draft[key], j = +i + +d; [a[+i], a[j]] = [a[j], a[+i]]; return draw(); }
+      const sb = e.target.closest('[data-sb]'); if (sb) { draft.sidebar = sb.dataset.sb; return draw(); }
+      if (e.target.closest('#cuReset')) { await lumen.layoutSet(st.ws, null); st.layout = null; close(); toast('Back to the default layout'); return overview(); }
+      if (e.target.closest('#cuSave')) { if (draft.metaTiles && !draft.metaTiles.length) draft.metaTiles = null; if (draft.gaTiles && !draft.gaTiles.length) draft.gaTiles = null; if (!draft.kpis.length) draft.kpis = LAYOUT0.kpis; await lumen.layoutSet(st.ws, draft); st.layout = draft; close(); toast('Layout saved'); return overview(); }
+    };
+    m.onchange = (e) => {
+      const v = e.target.dataset.vis; if (v) { draft.hidden = e.target.checked ? draft.hidden.filter((x) => x !== v) : [...draft.hidden, v]; return; }
+      const t = e.target.dataset.tile; if (t) { const [key, k] = t.split('|'); let a = draft[key] || []; a = e.target.checked ? [...a.filter((x) => x !== k), k] : a.filter((x) => x !== k); const cat = key === 'kpis' ? KPI : key === 'metaTiles' ? MET : GM; draft[key] = Object.keys(cat).filter((x) => a.includes(x)); }
+    };
+  }
+
+  // ---------- PDF export of the current page ----------
+  async function exportPdf(page) {
+    const ws = (st.boot.workspaces.find((w) => w.id === st.ws) || {}).name || 'Lumen', { from, to } = getRange();
+    document.body.classList.add('printing');
+    for (const f of chartReg.values()) f();
+    await new Promise((r) => setTimeout(r, 120));
+    try { const file = await lumen.exportPdf(`${ws} ${page} ${from} to ${to}`, { landscape: true }); if (file) toast('Saved ' + file.split(/[\\/]/).pop()); }
+    catch (e) { toast(e.message.slice(0, 160)); }
+    finally { document.body.classList.remove('printing'); for (const f of chartReg.values()) f(); }
+  }
+
+  // ---------- Google reviews panel ----------
+  async function reviewsPanel(conns, from, to) {
+    const box = $('#rev'); if (!box) return;
+    if (!conns.some((c) => c.kind === 'google-reviews')) { box.innerHTML = `<div class="card"><div class="row between"><h2>Google reviews</h2><button class="soft noprint" data-go="connections">Connect</button></div><p class="sub" style="margin:0">Add Google reviews in Sources to see your star rating, review count and the latest reviews for each location. (Hide this card with Customize.)</p></div>`; return; }
+    let r; try { r = await lumen.reviews(st.ws, from, to); } catch (e) { box.innerHTML = `<div class="card"><h2>Google reviews</h2><div class="note">${esc(e.message)}</div></div>`; return; }
+    if (!$('#rev')) return;
+    if (!r) { box.innerHTML = '<div class="card"><h2>Google reviews</h2><p class="sub">Not synced yet. Sync it in Sources.</p></div>'; return; }
+    const stars = (v) => `<span class="stars" style="--v:${(v / 5) * 100}%" aria-label="${v.toFixed(1)} stars">★★★★★</span>`;
+    const recent = r.places.flatMap((p) => p.reviews.map((x) => ({ ...x, place: p.name }))).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 8);
+    const newTotal = r.places.every((p) => p.newInWindow === null) ? null : r.places.reduce((a, p) => a + (p.newInWindow || 0), 0);
+    box.innerHTML = `<div class="card"><div class="row between"><div><h2 style="margin:0">Google reviews</h2><p class="sub" style="margin:2px 0 0">${r.places.length} location${r.places.length === 1 ? '' : 's'} · updated ${esc(new Date(r.fetchedAt).toLocaleString())}</p></div></div>
+      <div class="mtiles"><div class="mt"><div class="l">Average rating</div><div class="v">${r.rating.toFixed(2)}</div>${stars(r.rating)}</div><div class="mt"><div class="l">Total reviews</div><div class="v">${r.total.toLocaleString()}</div></div>
+        <div class="mt"><div class="l">New in this window</div><div class="v">${newTotal === null ? '—' : '+' + newTotal}</div>${newTotal === null ? '<span class="d flat">needs a sync from before this window</span>' : ''}</div></div>
+      <div class="cols2" style="gap:18px;align-items:start;margin-top:14px"><div><h3 class="h3">By location</h3><table class="adtable"><thead><tr><th>Location</th><th>Rating</th><th>Reviews</th><th>New</th></tr></thead><tbody>${r.places.sort((a, b) => b.count - a.count).map((p) => `<tr><td class="nm"><a href="#" data-u="${esc(p.url)}" class="nt">${esc(p.name)}</a><span class="tag">${esc(p.address.split(',').slice(-3, -1).join(',').trim())}</span></td><td>${p.rating.toFixed(1)} ${stars(p.rating)}</td><td>${p.count.toLocaleString()}</td><td>${p.newInWindow === null ? '—' : '+' + p.newInWindow}</td></tr>`).join('')}</tbody></table></div>
+        <div><h3 class="h3">Latest reviews</h3>${recent.length ? recent.map((x) => `<div class="rv"><div class="row between"><b>${esc(x.author)}</b><span>${stars(x.rating)}</span></div><p>${esc(x.text.slice(0, 280))}${x.text.length > 280 ? '…' : ''}</p><small>${esc(x.place)} · ${esc(x.when || (x.at ? new Date(x.at).toLocaleDateString() : ''))}</small></div>`).join('') : '<p class="sub">Google returned no review text.</p>'}
+        <p class="sub" style="font-size:11px">Google shares up to five recent reviews per location this way.</p></div></div></div>`;
+    box.onclick = (e) => { const a = e.target.closest('[data-u]'); if (a) { e.preventDefault(); if (a.dataset.u) lumen.open(a.dataset.u); } };
   }
 
   function drawTable() {
@@ -387,8 +481,59 @@
     const cols = [['name', 'Campaign'], ['spend', 'Spend'], ['impressions', 'Impr.'], ['clicks', 'Clicks'], ['ctr', 'CTR'], ['conversions', 'Conv.'], ['cpl', 'Cost / conv.']];
     $('#tbl').innerHTML = rows.length ? `<table><thead><tr>${cols.map(([key, l]) => `<th data-k="${key}" class="${key === k ? 'sorted' : ''}">${l}${key === k ? (dir < 0 ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead><tbody>${rows.map((r) =>
       `<tr><td>${esc(r.name)}<span class="tag">${esc(r.source === 'demo' ? 'demo' : r.source)}</span></td><td>${fmt.money(r.spend)}</td><td>${r.impressions.toLocaleString()}</td><td>${r.clicks.toLocaleString()}</td><td>${fmt.pct(r.ctr * 100)}</td><td>${fmt.num(r.conversions)}</td><td>${isFinite(r.cpl) ? fmt.money(r.cpl) : '—'}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No campaigns in this window.</div>';
+    const cc = $('#campCopy'); if (cc) cc.onclick = async () => { const tsv = [cols.map((x) => x[1]), ...rows.map((r) => [r.name, r.spend.toFixed(2), r.impressions, r.clicks, (r.ctr * 100).toFixed(2), r.conversions, isFinite(r.cpl) ? r.cpl.toFixed(2) : ''])].map((x) => x.join('\t')).join('\n'); try { await navigator.clipboard.writeText(tsv); toast('Copied. Paste into a sheet.'); } catch (_) { toast('Copy was blocked.'); } };
     $('#tbl').onclick = (e) => { const th = e.target.closest('th'); if (!th) return; const nk = th.dataset.k; st.sort = { k: nk, dir: nk === k ? -dir : (nk === 'name' ? 1 : -1) }; drawTable(); };
   }
+
+
+  // ---------- Conversions: what each source counts, and checks for things counted by mistake ----------
+  async function conversions(force) {
+    const main = $('#main'), { from, to } = getRange();
+    main.innerHTML = `<div class="wrap xl"><div class="row between pagehead"><div><h1>Conversions</h1><p class="sub">What Lumen counts as a conversion for each source, and anything that looks wrong · ${esc(shortDate(from))} – ${esc(shortDate(to))}</p></div><div class="row noprint">${rangePicker()}<button class="soft" id="cvRefresh">Recheck</button><button class="soft" id="pdfBtn">Export PDF</button></div></div><div id="cvBody"><div class="card"><p class="sub">Checking your sources…</p></div></div></div>`;
+    wireRange(() => conversions()); $('#cvRefresh').onclick = () => conversions(true); $('#pdfBtn').onclick = () => exportPdf('Conversions');
+    let secs; try { secs = await lumen.convCheck(st.ws, from, to, !!force); } catch (e) { $('#cvBody').innerHTML = `<div class="note">${esc(e.message)}</div>`; return; }
+    if (st.view !== 'conversions' || !$('#cvBody')) return;
+    if (!secs.length) { $('#cvBody').innerHTML = '<div class="card empty">Connect Meta Ads, Google Analytics or Google Ads in Sources to check their conversions.</div>'; return; }
+    const lvl = { bad: 'Problem', warn: 'Check', info: 'Note' };
+    const warnList = (ws) => (ws || []).length ? `<div class="cvwarn">${ws.map((w) => `<div class="w ${w.level}"><b>${lvl[w.level] || 'Note'}</b><span>${esc(w.text)}</span></div>`).join('')}</div>` : '<div class="cvwarn"><div class="w ok"><b>Looks right</b><span>Nothing counted here looks like a mistake.</span></div></div>';
+    const n0 = (v) => Math.round(v || 0).toLocaleString();
+    const sec = (x) => {
+      if (x.error) return `<div class="card"><h2>${esc(x.label)}</h2><div class="note">${esc(x.error)}</div></div>`;
+      if (x.kind === 'meta') {
+        const fams = x.families || [];
+        return `<div class="card cvsec" data-id="${esc(x.id)}" data-kind="meta"><div class="row between"><div><h2 style="margin:0">Meta Ads · ${esc(x.label)}</h2><p class="sub" style="margin:2px 0 0">Counting <b>${esc(x.plan.families.map((f) => f.label).join(' + ') || 'nothing')}</b> · ${esc(x.plan.source === 'auto' ? 'automatic: ' + x.plan.why.toLowerCase() : 'chosen by you')}</p></div><div class="row noprint"><button class="ghost" data-auto>Use automatic</button><button class="primary" data-save>Save</button></div></div>
+          ${warnList(x.warnings)}
+          <div class="cols2" style="gap:18px;align-items:start"><div><h3 class="h3">Conversion events</h3><table class="adtable"><thead><tr><th>Count it</th><th>Event</th><th>In this window</th></tr></thead><tbody>${fams.filter((f) => f.cls === 'conversion' || f.cls === 'messaging').map((f) => `<tr><td><input type="checkbox" data-f="${esc(f.key)}" ${f.counted ? 'checked' : ''}></td><td class="nm">${esc(f.label)}${f.cls === 'messaging' ? '<span class="tag">not a sign-up</span>' : ''}</td><td>${n0(f.count)}</td></tr>`).join('') || '<tr><td colspan="3" class="sub">Meta reported no conversion events in this window.</td></tr>'}</tbody></table>
+            <p class="sub" style="font-size:12px">Each event counts once, even when Meta reports it under several names (pixel, form, roll-up). Clicks, landing page views and engagement are never counted.</p></div>
+          <div><h3 class="h3">What your ad sets optimize for</h3>${(x.adsets || []).length ? `<table class="adtable"><thead><tr><th>Ad set</th><th>Optimizes for</th><th>Conversion?</th></tr></thead><tbody>${x.adsets.filter((a) => !/ARCHIVED|DELETED/.test(a.status || '')).slice(0, 40).map((a) => `<tr><td class="nm"><span class="nt" title="${esc(a.name)}">${esc(a.name)}</span><span class="tag">${esc(a.campaign || '')}${/ACTIVE/.test(a.status || '') ? '' : ' · ' + esc(String(a.status || '').toLowerCase().replace(/_/g, ' '))}</span></td><td>${esc(String(a.event || '').toLowerCase().replace(/_/g, ' '))}</td><td>${a.conversion ? '<span class="pill ok">yes</span>' : `<span class="pill new" title="${esc(a.note || '')}">no</span>`}</td></tr>`).join('')}</tbody></table>` : '<p class="sub">No ad sets found.</p>'}</div></div>
+          <details style="margin-top:12px"><summary>Every action Meta reported (${(x.rows || []).length})</summary><table class="adtable"><thead><tr><th>Meta’s name</th><th>What it is</th><th>Count</th><th>Cost each</th><th>Counted</th></tr></thead><tbody>${(x.rows || []).map((r) => `<tr><td class="nm"><span class="nt">${esc(r.type)}</span></td><td>${esc(r.familyLabel || r.clsLabel)}${r.family && r.channel !== 'agg' ? `<span class="tag">${r.channel === 'onsite' ? 'on Facebook/Instagram' : 'website'}</span>` : ''}</td><td>${n0(r.count)}</td><td>${r.cost === null ? '—' : dmx(r.cost, x.currency)}</td><td>${r.counted ? '✓' : ''}</td></tr>`).join('')}</tbody></table></details></div>`;
+      }
+      if (x.kind === 'ga4') {
+        const kindL = { noise: '<span class="pill error">browsing event</span>', check: '<span class="pill new">check</span>', conversion: '' };
+        return `<div class="card cvsec" data-id="${esc(x.id)}" data-kind="ga4"><div class="row between"><div><h2 style="margin:0">Google Analytics · ${esc(x.label)}</h2><p class="sub" style="margin:2px 0 0">Counting <b>${esc(x.plan.counted.join(', ') || (x.plan.all.length ? 'nothing' : 'every key event'))}</b> · ${x.plan.source === 'auto' ? 'automatic: key events minus browsing events' : 'chosen by you'} · ${n0(x.keyEvents)} conversions in ${n0(x.sessions)} sessions</p></div><div class="row noprint"><button class="ghost" data-auto>Use automatic</button><button class="primary" data-save>Save</button></div></div>
+          ${warnList(x.warnings)}
+          <table class="adtable"><thead><tr><th>Count it</th><th>Key event</th><th>In this window</th><th>Per session</th><th>GA4 counts it</th></tr></thead><tbody>${(x.rows || []).map((r) => `<tr><td><input type="checkbox" data-f="${esc(r.name)}" ${r.counted ? 'checked' : ''}></td><td class="nm"><span class="nt">${esc(r.name)}</span>${kindL[r.kind] || ''}</td><td>${n0(r.count)}</td><td>${x.sessions ? ((r.count / x.sessions) * 100).toFixed(1) + '%' : '—'}</td><td>${r.counting === 'ONCE_PER_SESSION' ? 'once per session' : r.counting === 'ONCE_PER_EVENT' ? 'every time' : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="sub">No key events.</td></tr>'}</tbody></table>
+          <p class="sub" style="font-size:12px">This only changes what Lumen adds up. To change GA4 itself, use GA4 Admin → Events.</p></div>`;
+      }
+      return `<div class="card cvsec" data-id="${esc(x.id)}" data-kind="google-ads"><div class="row between"><div><h2 style="margin:0">Google Ads · ${esc(x.label)}</h2><p class="sub" style="margin:2px 0 0">Counting primary conversion actions${x.plan.exclude.length ? `, except ${x.plan.exclude.length} left out` : ''} · ${x.plan.source === 'auto' ? 'automatic: page views, engagement and similar left out' : 'chosen by you'}</p></div><div class="row noprint"><button class="ghost" data-auto>Use automatic</button><button class="primary" data-save>Save</button></div></div>
+        ${warnList(x.warnings)}
+        <table class="adtable"><thead><tr><th>Count it</th><th>Conversion action</th><th>Category</th><th>Goal</th><th>Counts</th><th>Conversions</th><th>All conv.</th></tr></thead><tbody>${(x.rows || []).map((r) => `<tr><td><input type="checkbox" data-f="${esc(r.id)}" ${r.counted ? 'checked' : ''} ${r.primary ? '' : 'disabled title="Secondary actions are never in Conversions"'}></td><td class="nm"><span class="nt">${esc(r.name)}</span>${r.status !== 'ENABLED' ? `<span class="tag">${esc(String(r.status).toLowerCase())}</span>` : ''}</td><td>${esc(String(r.category || '').toLowerCase().replace(/_/g, ' '))}</td><td>${r.primary ? 'primary' : 'secondary'}</td><td>${r.counting === 'ONE_PER_CLICK' ? 'one' : r.counting === 'MANY_PER_CLICK' ? 'every' : '—'}</td><td>${fmt.num(r.conversions)}</td><td>${fmt.num(r.allConversions)}</td></tr>`).join('') || '<tr><td colspan="7" class="sub">No conversion actions.</td></tr>'}</tbody></table></div>`;
+    };
+    $('#cvBody').innerHTML = secs.map(sec).join('') + '<p class="sub noprint" style="font-size:12px">Changes only affect Lumen. After you save, Lumen re-syncs that source in the background so past days use the new rule too.</p>';
+    $('#cvBody').onclick = async (e) => {
+      const box = e.target.closest('.cvsec'); if (!box) return;
+      const id = box.dataset.id, kind = box.dataset.kind;
+      if (e.target.closest('[data-auto]')) { try { await lumen.convSet(st.ws, id, kind === 'google-ads' ? null : []); toast('Back to automatic. Re-syncing…'); } catch (err) { toast(err.message); } return conversions(true); }
+      if (e.target.closest('[data-save]')) {
+        const boxes = [...box.querySelectorAll('input[data-f]')];
+        const val = kind === 'google-ads' ? boxes.filter((b) => !b.disabled && !b.checked).map((b) => b.dataset.f) : boxes.filter((b) => b.checked).map((b) => b.dataset.f);
+        if (kind !== 'google-ads' && !val.length && !confirm('Nothing is ticked, so this source will count zero conversions. Save anyway?')) return;
+        try { await lumen.convSet(st.ws, id, val); toast('Saved. Re-syncing this source…'); } catch (err) { toast(err.message); }
+        return conversions(true);
+      }
+    };
+  }
+  const dmx = (v, cur) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: v >= 100 ? 0 : 2 }).format(v); } catch (_) { return '$' + (+v).toFixed(2); } };
 
   // ---------- Analytics ----------
   const tableHtml = (cols, rows, note) => `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${note || ''}`;
@@ -406,8 +551,8 @@
     const [a, ad, conns] = await Promise.all([lumen.analytics(st.ws, from, to), lumen.summary(st.ws, from, to), lumen.connections(st.ws)]);
     const has = (k) => conns.some((c) => c.kind === k);
     const sparks = [];
-    let html = `<div class="wrap"><div class="row between"><div><h1>Analytics</h1><p class="sub">What happened after the click · ${esc(from)} → ${esc(to)}</p></div>
-      ${rangePicker()}</div>`;
+    let html = `<div class="wrap xl"><div class="row between pagehead"><div><h1>Analytics</h1><p class="sub">What happened after the click · ${esc(from)} → ${esc(to)}</p></div>
+      <div class="row noprint">${rangePicker()}<button class="soft" id="pdfBtn">Export PDF</button></div></div>`;
     if (!has('ga4') && !has('youtube') && !has('salesforce')) html += `<div class="card empty">Nothing here yet.<br>Connect Google Analytics, YouTube or Salesforce in <b>Sources</b>. The <b>Guide</b> walks through each one.</div>`;
 
     // GA4
@@ -456,24 +601,26 @@
     html += '</div>';
     main.innerHTML = html;
     document.querySelectorAll('.sp[data-i]').forEach((el) => { const sp = sparks[+el.dataset.i]; if (sp) el.append(Charts.spark(sp.vals, sp.color)); });
-    if ($('#gaChart')) Charts.daily($('#gaChart'), sparks.gaDaily, fmt, { a: { key: 'sessions', label: 'Sessions', fmt: fmt.num }, b: { key: 'key_events', label: 'Key events', fmt: fmt.num } });
-    if ($('#ytChart')) Charts.daily($('#ytChart'), sparks.ytDaily, fmt, { a: { key: 'views', label: 'Views', fmt: fmt.num }, b: { key: 'minutes', label: 'Minutes watched', fmt: fmt.num } });
-    wireRange(analytics);
+    if ($('#gaChart')) dailyChart($('#gaChart'), sparks.gaDaily, fmt, { a: { key: 'sessions', label: 'Sessions', fmt: fmt.num }, b: { key: 'key_events', label: 'Key events', fmt: fmt.num } });
+    if ($('#ytChart')) dailyChart($('#ytChart'), sparks.ytDaily, fmt, { a: { key: 'views', label: 'Views', fmt: fmt.num }, b: { key: 'minutes', label: 'Minutes watched', fmt: fmt.num } });
+    wireRange(analytics); if ($('#pdfBtn')) $('#pdfBtn').onclick = () => exportPdf('Analytics');
   }
 
   // ---------- Sources ----------
   const BLURB = {
     meta: 'Needs the ad account ID and a token with ads_read.', 'meta-pages': 'Needs your Page ID and a token that can post to the Page and its Instagram account.', 'google-ads': 'Needs a developer token and your customer ID. Sign in to Google first.',
     ga4: 'Needs the numeric property ID. Sign in to Google first.', youtube: 'Nothing to type. Sign in with the account that owns the channel.',
-    salesforce: 'Runs the reports you list. Needs an app with the client-credentials flow.'
+    salesforce: 'Runs the reports you list. Needs an app with the client-credentials flow.',
+    'google-reviews': 'Star rating, review count and the latest reviews for each location. Needs a Google Maps Platform API key with Places API (New) turned on. No Google sign-in needed.'
   };
-  const GROUPS = [['ads', 'Advertising'], ['publishing', 'Posting']];
+  const GROUPS = [['ads', 'Advertising'], ['publishing', 'Posting'], ['reviews', 'Reputation']];
   const isAdv = (m) => m.google || m.category === 'crm';
 
   async function connections() {
     const list = await lumen.connections(st.ws);
     const meta = st.boot.connectors.ready, g = st.boot.google;
-    const fieldHtml = (f, vals = {}, has = {}) => `<label>${esc(f.label)}</label><input name="${esc(f.key)}" ${f.secret ? 'type="password" autocomplete="off"' : ''} value="${f.secret ? '' : esc(vals[f.key] || '')}" placeholder="${f.secret && has[f.key] ? 'Saved — leave blank to keep' : esc(f.placeholder || '')}">`;
+    const fieldHtml = (f, vals = {}, has = {}) => f.multiline ? `<label>${esc(f.label)}</label><textarea name="${esc(f.key)}" rows="4" placeholder="${esc(f.placeholder || '')}">${esc(vals[f.key] || '')}</textarea>`
+      : `<label>${esc(f.label)}</label><input name="${esc(f.key)}" ${f.secret ? 'type="password" autocomplete="off"' : ''} value="${f.secret ? '' : esc(vals[f.key] || '')}" placeholder="${f.secret && has[f.key] ? 'Saved — leave blank to keep' : esc(f.placeholder || '')}">`;
     const googleCard = `<div class="card"><div class="row between"><h2>Google sign-in</h2><span class="pill ${g.signedIn ? 'ok' : 'new'}">${g.signedIn ? 'signed in' : g.hasClient ? 'ready to sign in' : 'not set up'}</span></div>
       <p class="sub" style="margin-bottom:6px">One sign-in for Analytics, Google Ads and YouTube.</p>
       ${g.signedIn ? '<div class="row"><button class="soft" data-g="out">Sign out</button><button class="ghost" data-g="guide">Setup guide</button></div>' : `<form id="gClient">${fieldHtml({ key: 'clientId', label: 'OAuth client ID', placeholder: '…apps.googleusercontent.com' }, { clientId: st.googleClientId || '' })}${fieldHtml({ key: 'clientSecret', label: 'OAuth client secret', secret: true }, {}, { clientSecret: g.hasClient })}
@@ -489,6 +636,7 @@
 
     $('#main').innerHTML = `<div class="wrap"><div class="row between"><div><h1>Sources</h1><p class="sub">Where Lumen pulls numbers from. Secrets are encrypted with your computer's keychain and never shown again.</p></div><div class="row"><label style="margin:0" for="hist">History</label><select id="hist" style="width:auto">${[30, 90, 180, 365].map((d) => `<option value="${d}" ${d === st.syncDays ? 'selected' : ''}>${d} days</option>`).join('')}</select><button class="soft" id="syncAll">Sync all</button></div></div>
       <div class="card"><h2>Connected</h2>${list.map(connCard).join('') || '<div class="sub">Nothing connected in this workspace.</div>'}</div>
+      ${list.some((c) => c.kind !== 'demo') ? '<div class="card" id="health"><h2>Data health</h2><p class="sub">Checking tokens and syncs…</p></div>' : ''}
       ${GROUPS.map(([cat, label]) => { const ms = meta.filter((m) => m.category === cat && !isAdv(m)); return ms.length ? `<h2 class="sec">${label}</h2><div class="cols">${ms.map(addCard).join('')}</div>` : ''; }).join('')}
       <details class="adv" ${list.some((c) => meta.some((m) => m.kind === c.kind && isAdv(m))) || g.hasClient ? 'open' : ''}><summary>More sources: Google and Salesforce (advanced setup)</summary>
         <div style="margin:14px 0">${googleCard}</div><div class="cols">${meta.filter(isAdv).map(addCard).join('')}</div></details>
@@ -522,6 +670,20 @@
       connections();
     });
     $('#hist').onchange = (e) => { st.syncDays = +e.target.value; connections(); };
+    if ($('#health')) lumen.health(st.ws).then((h) => {
+      const box = $('#health'); if (!box) return;
+      const ago = (iso) => { if (!iso) return 'never'; const m = (Date.now() - Date.parse(iso)) / 60000; return m < 60 ? Math.max(1, Math.round(m)) + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+      const rows = h.rows.map((r) => {
+        const probs = [];
+        if (r.error) probs.push(r.error);
+        if (r.token) { if (r.token.valid === false) probs.push('The access token no longer works' + (r.token.error ? ': ' + r.token.error : '') + '. Paste a new one with Edit.'); else if (r.token.expires) { const d = (Date.parse(r.token.expires) - Date.now()) / 864e5; if (d < 14) probs.push(`The access token expires in ${Math.max(0, Math.round(d))} days. A System User token from Business Settings never expires.`); } }
+        if (r.google === false) probs.push('Signed out of Google. Sign in again under More sources.');
+        const stale = r.kind !== 'meta-pages' && (!r.lastSync || Date.now() - Date.parse(r.lastSync) > 2 * 864e5);
+        if (stale && !r.error) probs.push('Not synced for a while.');
+        return `<div class="hrow"><span class="dot ${probs.length ? (r.token && r.token.valid === false || r.error ? 'bad' : 'warn') : 'ok'}"></span><b>${esc(r.label)}</b><span class="sub" style="margin:0">${r.kind === 'meta-pages' ? 'posting and inbox' : 'synced ' + ago(r.lastSync)}${r.token && r.token.valid && !r.token.expires ? ' · token never expires' : r.token && r.token.expires ? ' · token expires ' + esc(new Date(r.token.expires).toLocaleDateString()) : ''}</span>${probs.length ? `<div class="err">${esc(probs.join(' '))}</div>` : ''}</div>`;
+      }).join('');
+      box.innerHTML = `<div class="row between"><h2>Data health</h2><span class="sub" style="margin:0">${h.autoSync ? 'Background sync is on' : 'Background sync is off (Settings)'}</span></div>${rows}`;
+    }).catch(() => { const box = $('#health'); if (box) box.hidden = true; });
     const gc = $('#gClient'); if (gc) gc.onsubmit = (e) => e.preventDefault();
     document.querySelectorAll('form[data-kind]').forEach((f) => f.onsubmit = async (e) => {
       e.preventDefault(); const btn = f.querySelector('button.primary'); btn.disabled = true; btn.textContent = 'Connecting…';
@@ -655,7 +817,7 @@
       $('#ibGuide').onclick = () => { st.guide = 'inbox'; show('guide'); }; $('#ibSrc').onclick = () => show('connections');
       return;
     }
-    main.innerHTML = `<div class="wrap wide"><div class="row between ibhead"><div><h1>Inbox</h1><p class="sub" id="ibSub">Loading conversations…</p></div>
+    main.innerHTML = `<div class="wrap xl"><div class="row between ibhead"><div><h1>Inbox</h1><p class="sub" id="ibSub">Loading conversations…</p></div>
       <div class="row"><div class="seg" id="ibPlat">${[['all', 'All'], ['messenger', 'Messenger'], ['instagram', 'Instagram']].map(([k, v]) => `<button data-p="${k}" class="${ib.platform === k ? 'on' : ''}">${v}</button>`).join('')}</div>
         <div class="seg" id="ibFilt">${[['all', 'Everything'], ['waiting', 'Needs reply']].map(([k, v]) => `<button data-f="${k}" class="${ib.filter === k ? 'on' : ''}">${v}</button>`).join('')}</div>
         <button class="soft" id="ibNotes">Reply notes</button><button class="soft" id="ibSentLog">Sent</button><button class="soft" id="ibRefresh">Refresh</button></div></div>
@@ -850,7 +1012,7 @@
       body += row(c, 0);
       if (a.open.has(c.id) || q) for (const s of t.adsets.filter((x) => x.campaignId === c.id)) { body += row(s, 1); if (a.open.has(s.id) || q) for (const x of t.ads.filter((y) => y.adsetId === s.id)) body += row(x, 2); }
     }
-    main.innerHTML = `<div class="wrap wide"><div class="row between"><div><h1>Ads</h1><p class="sub">${esc(t.account.name)} · ${esc(t.account.currency)} · results for ${esc(shortDate(from))}${from === to ? '' : ' – ' + esc(shortDate(to))} · loaded ${esc(new Date(t.fetchedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</p></div>
+    main.innerHTML = `<div class="wrap xl"><div class="row between"><div><h1>Ads</h1><p class="sub">${esc(t.account.name)} · ${esc(t.account.currency)} · results for ${esc(shortDate(from))}${from === to ? '' : ' – ' + esc(shortDate(to))} · loaded ${esc(new Date(t.fetchedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</p></div>
       <div class="row">${rangePicker()}<button class="soft" id="adsRefresh">Refresh</button><button class="primary" id="newCamp">New campaign</button></div></div>
       <div class="row between" style="margin:6px 0 14px"><div class="seg" id="adsTabs"><button data-t="campaigns" class="${a.tab === 'campaigns' ? 'on' : ''}">Campaigns</button><button data-t="activity" class="${a.tab === 'activity' ? 'on' : ''}">Activity</button></div>
         ${a.tab === 'campaigns' ? `<div class="row"><input id="adsQ" placeholder="Search by name" value="${esc(a.q)}" style="width:220px"><div class="seg" id="adsFilter">${[['all', 'All'], ['active', 'Active'], ['paused', 'Paused']].map(([k, l]) => `<button data-f="${k}" class="${a.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}</div>
@@ -1066,7 +1228,7 @@
   // ---------- Guide ----------
   async function guide() {
     const topics = window.GUIDE, cur = topics.find((t) => t.id === st.guide) || topics[0]; st.guide = cur.id;
-    $('#main').innerHTML = `<div class="wrap"><h1>Guide</h1><p class="sub">Step-by-step setup for every source. Screens at Meta, Google and Salesforce change now and then, so the steps say what to look for.</p>
+    $('#main').innerHTML = `<div class="wrap narrow"><h1>Guide</h1><p class="sub">Step-by-step setup for every source. Screens at Meta, Google and Salesforce change now and then, so the steps say what to look for.</p>
       <div class="guide"><div class="gnav">${topics.map((t) => `<button data-t="${esc(t.id)}" class="${t.id === cur.id ? 'on' : ''}">${esc(t.title)}</button>`).join('')}</div>
       <div class="card gbody"><h2>${esc(cur.title)}</h2><p class="sub">${esc(cur.intro)}</p><ol class="steps">${cur.steps.map(([h, b, link]) => `<li><b>${esc(h)}</b><span>${esc(b)}</span>${link ? `<a href="#" data-open="${esc(link)}">Open ↗</a>` : ''}</li>`).join('')}</ol></div></div></div>`;
     $('#main').onclick = (e) => {
@@ -1083,6 +1245,7 @@
         <h2 style="margin-top:24px">Workspaces</h2><div class="row"><input id="wsName" placeholder="New workspace name"><button class="soft" id="wsAdd">Add</button></div>
         <div class="row" style="margin-top:10px"><button class="soft" id="wsRen">Rename current</button><button class="ghost danger" id="wsDel">Delete current</button></div>
         <div class="row" id="renRow" hidden style="margin-top:10px"><input id="renName" aria-label="Workspace name"><button class="primary" id="renSave">Save</button><button class="ghost" id="renCancel">Cancel</button></div>
+        <h2 style="margin-top:24px">Syncing</h2><label class="chk"><input type="checkbox" id="autoSync" ${b.autoSync ? 'checked' : ''}> Keep sources up to date in the background (every few hours while Lumen is open)</label>
         <h2 style="margin-top:24px">Ad safety</h2><label>Largest daily budget Lumen will set</label><div class="row"><input id="cap" type="number" min="1" value="${esc(b.budgetCap)}"><button class="soft" id="capSave">Save</button></div><p class="sub" style="font-size:12px;margin:6px 0 0">Lumen refuses any daily budget above this, which also catches typos. New campaigns are always created paused.</p></div>
       <div class="card"><h2>AI</h2>
         <label>Power Ask Lumen with</label><select id="prov">${b.ai.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === prov ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>
@@ -1102,6 +1265,7 @@
     $('#renSave').onclick = renSave; $('#renCancel').onclick = () => { $('#renRow').hidden = true; };
     $('#renName').addEventListener('keydown', (e) => { if (e.key === 'Enter') renSave(); if (e.key === 'Escape') $('#renRow').hidden = true; });
     $('#wsDel').onclick = async () => { if (!confirm('Delete this workspace and all its data?')) return; await lumen.removeWorkspace(st.ws); await refreshBoot(); st.ws = st.boot.active; renderWs(); settings(); };
+    const asy = $('#autoSync'); if (asy) asy.onchange = async () => { await lumen.setAutoSync(asy.checked); st.boot.autoSync = asy.checked; toast(asy.checked ? 'Background sync on' : 'Background sync off'); };
     $('#capSave').onclick = async () => { try { await lumen.setBudgetCap($('#cap').value); await refreshBoot(); toast('Saved'); } catch (e) { toast(e.message); } };
     $('#prov').onchange = async (e) => { await lumen.setProvider(e.target.value); await refreshBoot(); settings(); };
     if (isCli) {
@@ -1143,7 +1307,7 @@
 
   $('#ws').onchange = async (e) => { st.ws = e.target.value; ib.sel = null; ib.data = null; updateBadge(0); await lumen.setActive(st.ws); st.chat = []; $('#askLog').innerHTML = ''; show(st.view); };
   document.querySelectorAll('#rail [data-view]').forEach((b) => b.onclick = () => show(b.dataset.view));
-  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (st.view === 'overview' && st.sum) Charts.daily($('#chart'), st.sum.series, fmt); }, 120); });
+  if (window.lumen.onSynced) lumen.onSynced((d) => { if (d.ws === st.ws && st.view === 'connections' && !document.querySelector('form[data-edit]:not([hidden])')) connections(); });
   if (window.lumen.onInbox) lumen.onInbox((d) => { if (d.ws === st.ws) updateBadge(d.waiting); });
   if (window.lumen.onPostsChanged) lumen.onPostsChanged(() => { if (st.view === 'calendar' && $('#modal').hidden) calendar(); });
   init().catch((e) => { $('#main').textContent = e.message; });

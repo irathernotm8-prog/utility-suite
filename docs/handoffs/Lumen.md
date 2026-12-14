@@ -1,6 +1,6 @@
 # Lumen — handoff
 
-**What it is:** Electron (Mac + Windows) personal ads and analytics dashboard, part of the Utility Package. v0.8.0.
+**What it is:** Electron (Mac + Windows) personal ads and analytics dashboard, part of the Utility Package. v0.9.0.
 
 ## State at first commit
 - Built and unit-tested in a Linux VM on Node 22 (6 tests, `npm test`). The Electron window has NOT been launched yet.
@@ -141,3 +141,29 @@ Claude/Codex plugin (MCP) that can read the inbox and write drafts into Lumen fo
 - **Copy & open in Meta** (`inbox:copyOpen`): copies the approved reply to the clipboard (main process `clipboard`) and opens Business Suite's inbox for that conversation (`/latest/inbox/messenger|instagram_direct?asset_id=…&selected_item_id=<customer id>&mailbox_id=…&thread_type=…`; the conversation deep link is best effort, the Page inbox always opens). Logged in Sent as "copied to Meta".
 - Guide → Inbox explains App Review. 1 new test (38 total).
 - Unverified: whether Business Suite honours `selected_item_id` with a PSID/IGSID.
+
+## 0.9.0 (real conversions, full width, customizable Overview, Google reviews, PDF, sturdier syncing)
+**Conversions are now real conversions (`src/conversions.js`, new Conversions page in the rail).**
+- Meta: action types are classified into conversion *families* (lead, registration, purchase, application, contact, schedule, subscribe, trial, custom conversion `custom:<id>`, custom pixel events) or non-conversions (clicks, landing page views, engagement, video, funnel steps like view_content/add_to_cart, messaging). Each family counts once per row: the roll-up type when Meta gives one, otherwise on-Meta + website (`familyCount`), so a lead reported as `lead`, `offsite_conversion.fb_pixel_lead` and `onsite_conversion.lead_grouped` is never double counted. Old behaviour took the max across *all* types, which under-counted mixed goals.
+- Which families count (`metaPlan`): the connection's `resultActions` (family keys or action types; set on the Conversions page) wins; otherwise automatic = every conversion family an active/paused ad set optimizes for (`optimization_goal` + `promoted_object.custom_event_type` / `custom_conversion_id`), else the biggest conversion family seen. Plan cached 15 min (`fetchMetaPlan`, one `/adsets` call). Used by sync (facts), Overview insights and the Ads tree.
+- Checks (`metaCheck`): two counted families of nearly equal size (same sign-up firing Lead + CompleteRegistration), conversions above link clicks or >60% of landing page views (event firing on page load), active ad sets optimizing for clicks/views/funnel steps, conversion families reported but not counted.
+- GA4: key events from the Admin API (`analyticsadmin…/keyEvents`, cached 30 min). Automatic = key events minus browsing events (page_view, session_start, first_visit, user_engagement, scroll, click, file_download, form_start, video_*, view_item…), and generic `form_submit` only when nothing more specific exists. When filtering is needed, every keyEvents number (totals, daily, channels, cities…, and the synced series) is replaced by a second report filtered on `eventName` in the counted list (`patchKeyEvents` in connectors/ga4.js). Custom list = `countEvents`. Checks: browsing events marked as key events, an event firing in >50% of sessions, several counted events added up, once-per-event lead events.
+- Google Ads: conversion actions via GAQL (`conversion_action`), per-action stats from `customer` segmented by `segments.conversion_action`. Primary actions in PAGE_VIEW / ENGAGEMENT / OUTBOUND_CLICK / GET_DIRECTIONS / ADD_TO_CART / BEGIN_CHECKOUT / DOWNLOAD / STORE_VISIT are subtracted from synced conversions (per campaign and day). `excludeActions`: blank = automatic, `none` = count every primary action, else IDs. Checks: such primaries, lead-type actions counting every conversion per click.
+- `conv:set` writes the connection setting, clears caches and re-syncs that source in the background so stored history follows the new rule.
+
+**Layout.** `.wrap` is fluid up to 2600px on every data page (Guide keeps `.wrap.narrow`); KPI rows and tile grids auto-fit; the sidebar is `clamp(340px,24vw,460px)`; Sources cards auto-fill. Charts redraw on window resize (`dailyChart` registry).
+
+**Customize (Overview → Customize, `layout:get/set`, per workspace).** Show/hide and reorder main sections (headline numbers, daily trend + by source, Meta, GA4, Google reviews, campaigns) and sidebar cards (funnel, video, top ads, Page & Instagram, after the click); sidebar right/below/hidden; pick the headline numbers (10 to choose from incl. cost per click, conversion rate, value, ROAS) and the Meta and GA4 tiles (none ticked = automatic).
+
+**Google reviews (`connectors/google-reviews.js`, category `reviews`, “Reputation” on Sources).** Places API (New) with an API key: names are resolved with `places:searchText`, details give rating, `userRatingCount` and up to 5 reviews. Each sync stores `review_rating`/`review_count` per location for the day (series) and the place as a snapshot. Overview card: average rating, total, new in the window (needs a stored count from before the window), per-location table, latest reviews. Business Profile API (all reviews, replies) needs Google's approval: not built.
+
+**PDF export** (Overview, Analytics, Conversions → Export PDF): `report:pdf` → save dialog → `webContents.printToPDF` (Letter, landscape, footer with title and page numbers) → opens the file. Print CSS forces light colours, hides chrome, buttons and unselected tabs, stacks the sidebar under the main column, avoids breaking tiles/charts.
+
+**More data.** Meta tiles: outbound clicks, unique clicks, cost per unique click, landing view rate, hook rate, hold rate, ThruPlays, cost per ThruPlay, cost per 1,000 reached. By source shows conversions and cost per conversion. Campaigns table: Copy table.
+
+**Robustness.** `src/net.js` wraps every API call made from main: 45 s timeout, up to 3 retries with back-off (honours Retry-After) on network errors, 429/5xx and Meta transient codes (4, 17, 32, 613, 80000-series, `is_transient`). Only GETs and report POSTs (GA4 runReport, Google Ads search) retry; anything that changes something never does. Background sync of the active workspace every 30 min for sources older than 6 h (Settings → Syncing to turn off). Sources → Data health: last sync, errors, Meta token validity and expiry (`debug_token`), Google sign-in.
+- 6 new tests (44 total). UI checked in a mocked browser at 1366 and 2200 px, light and dark, plus the print layout.
+
+## Unverified in 0.9.0
+- Live: `/adsets?fields=…promoted_object` plan and custom conversion names (`?ids=`), GA4 Admin `keyEvents` with the analytics.readonly scope, the `eventName` inListFilter report, Google Ads `primary_for_goal`/`counting_type` fields and `segments.conversion_action` on `campaign`, Places API (New) responses and billing, `debug_token` with a system-user token, Electron `printToPDF` footer template.
+- Meta action-type names Lumen hasn't seen can land in “Other” (never counted). If a real conversion shows up there on the Conversions page, add its pattern to `classifyMeta`.

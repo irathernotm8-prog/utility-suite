@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('lumen', {
   pickMedia: call('media:pick'), mediaThumb: call('media:thumb'), draftCaptions: call('ai:draft'),
   inboxList: call('inbox:list'), inboxThread: call('inbox:thread'), inboxSaveDraft: call('inbox:saveDraft'), inboxAiDraft: call('inbox:aiDraft'),
   inboxSend: call('inbox:send'), inboxCopyOpen: call('inbox:copyOpen'), inboxNotes: call('inbox:notes'), inboxSetNotes: call('inbox:setNotes'), inboxSent: call('inbox:sent'),
+  convCheck: call('conv:check'), convSet: call('conv:set'), reviews: call('reviews'), layoutGet: call('layout:get'), layoutSet: call('layout:set'),
+  health: call('health'), setAutoSync: call('settings:autoSync'), exportPdf: call('report:pdf'),
+  onSynced: (fn) => ipcRenderer.on('lumen:synced', (_e, d) => fn(d)),
   onInbox: (fn) => ipcRenderer.on('lumen:inbox', (_e, d) => fn(d)),
   onPostsChanged: (fn) => ipcRenderer.on('lumen:posts-changed', () => fn()),
   ask: call('ask'), open: call('open')

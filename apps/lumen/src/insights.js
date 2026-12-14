@@ -1,7 +1,8 @@
 // Deep Meta reporting for the Overview: totals with a previous-period comparison, a daily series, breakdowns
 // (age/gender, placement, device, region, hour of day), and per-campaign / per-ad rows. Read-only (ads_read is enough).
 const { _net: { call, all, base }, } = require('./ads');
-const { DEFAULT_RESULTS, _test: { sumActions, actAccount } } = require('./connectors/meta');
+const { planFor, _test: { sumActions, actAccount } } = require('./connectors/meta');
+const conv = require('./conversions');
 
 const FIELDS = 'spend,impressions,reach,clicks,inline_link_clicks,inline_post_engagement,actions';
 const RICH = FIELDS + ',cost_per_action_type,action_values,unique_clicks,outbound_clicks,video_thruplay_watched_actions,video_p25_watched_actions,video_p50_watched_actions,video_p75_watched_actions,video_p95_watched_actions';
@@ -31,7 +32,7 @@ const prevRange = (r) => { const k = span(r.since, r.until); return { since: shi
 
 async function fetchInsights(cfg, range, f) {
   const acct = actAccount(cfg.accountId), B = base(cfg), tok = encodeURIComponent(cfg.token), warnings = [];
-  const types = (cfg.resultActions || '').split(',').map((x) => x.trim()).filter(Boolean); const use = types.length ? types : DEFAULT_RESULTS;
+  const use = await planFor(cfg, f);
   const url = (extra, fields = FIELDS, r = range) => `${B}/${acct}/insights?fields=${encodeURIComponent(fields)}&time_range=${encodeURIComponent(JSON.stringify(r))}&limit=500&${extra}&access_token=${tok}`;
   const info = await call(`${B}/${acct}?fields=name,currency,timezone_name&access_token=${tok}`, {}, f);
   const pr = prevRange(range);
@@ -56,7 +57,7 @@ async function fetchInsights(cfg, range, f) {
   return { account: { id: acct, name: info.name, currency: info.currency, timezone: info.timezone_name }, range, previous: pr, fetchedAt: new Date().toISOString(), warnings,
     totals: norm((cur || [])[0], use), prevTotals: norm((prev || [])[0], use),
     daily: (daily || []).map((r) => ({ date: r.date_start, ...norm(r, use) })).sort((a, b) => a.date.localeCompare(b.date)),
-    actions: actionTable((cur || [])[0]), adsets: (sets || []).map((r) => ({ id: r.adset_id, name: r.adset_name, campaign: r.campaign_name, ...norm(r, use) })),
+    actions: actionTable((cur || [])[0]), conversion: conv.metaCheck({ ...((cur || [])[0] || {}) }, use), adsets: (sets || []).map((r) => ({ id: r.adset_id, name: r.adset_name, campaign: r.campaign_name, ...norm(r, use) })),
     rankings: (ranks || []).filter((r) => r.quality_ranking || r.engagement_rate_ranking || r.conversion_rate_ranking).map((r) => ({ id: r.ad_id, name: r.ad_name, campaign: r.campaign_name, impressions: n(r.impressions), spend: n(r.spend), quality: r.quality_ranking, engagement: r.engagement_rate_ranking, conversion: r.conversion_rate_ranking })),
     age, placement: place, device, region, hour,
     campaigns: (camps || []).map((r) => ({ id: r.campaign_id, name: r.campaign_name, ...norm(r, use) })),

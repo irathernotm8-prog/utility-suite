@@ -43,7 +43,7 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
     const pages = [
       { data: [{ campaign_id: '1', campaign_name: 'A', date_start: '2026-10-01', spend: '1', impressions: '10', clicks: '1' }], paging: { next: 'https://graph.facebook.com/next' } },
       { data: [{ campaign_id: '2', campaign_name: 'B', date_start: '2026-10-01', spend: '2', impressions: '20', clicks: '2' }] }];
-    let i = 0; const f = async () => ({ ok: true, status: 200, json: async () => pages[i++] });
+    let i = 0; const f = async (u) => ({ ok: true, status: 200, json: async () => (/\/adsets\?/.test(u) ? { data: [] } : pages[i++]) });
     const rows = await meta.sync({ accountId: '123', token: 't' }, { since: '2026-10-01', until: '2026-10-01' }, f);
     assert.strictEqual(rows.length, 2);
     const bad = async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'expired', code: 190 } }) });
@@ -91,14 +91,15 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
 
   await t('GA4 maps channel + campaign reports into series and pages by offset', async () => {
     const ga4 = require('../src/connectors/ga4'); let calls = 0;
-    const f = async (u, o) => { calls++; const b = JSON.parse(o.body);
+    require('../src/conversions').clearGa4();
+    const f = async (u, o) => { calls++; if (u.includes('analyticsadmin')) return j({ keyEvents: [{ eventName: 'sign_up', countingMethod: 'ONCE_PER_SESSION' }] }); const b = JSON.parse(o.body);
       assert.strictEqual(o.headers.authorization, 'Bearer tok'); assert.ok(u.includes('properties/123:runReport'));
       if (b.dimensions[1].name === 'sessionDefaultChannelGroup') return j({ rowCount: 1, rows: [{ dimensionValues: [{ value: '20261001' }, { value: 'Paid Social' }], metricValues: [{ value: '10' }, { value: '8' }, { value: '2' }, { value: '30.5' }] }] });
       return j({ rowCount: 2, rows: [{ dimensionValues: [{ value: '20261001' }, { value: 'Referral Promo' }], metricValues: [{ value: '4' }, { value: '1' }] }, { dimensionValues: [{ value: '20261001' }, { value: '(not set)' }], metricValues: [{ value: '9' }, { value: '0' }] }] }); };
     const out = await ga4.sync({ propertyId: 'properties/123', accessToken: 'tok' }, { since: '2026-10-01', until: '2026-10-01' }, f);
     assert.ok(out.series.find((x) => x.metric === 'key_events' && x.dim === 'Paid Social' && x.value === 2 && x.date === '2026-10-01'));
     assert.ok(out.series.find((x) => x.metric === 'campaign_key_events' && x.dim === 'Referral Promo'));
-    assert.ok(!out.series.find((x) => x.dim === '(not set)')); assert.strictEqual(calls, 2);
+    assert.ok(!out.series.find((x) => x.dim === '(not set)')); assert.strictEqual(calls, 3);
   });
 
   await t('Google Ads converts micros, sends developer-token + login-customer-id, and follows page tokens', async () => {
@@ -421,7 +422,7 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
     assert.deepStrictEqual(r.daily.map((d) => [d.date, d.sessions]), [['2026-10-01', 40], ['2026-10-02', 60]]);
     const ps = r.channels.find((c) => c.name === 'Paid Social'); assert.deepStrictEqual([ps.sessions, ps.newUsers, ps.newSessions, ps.returningSessions, ps.newKeyEvents, ps.keyEvents], [600, 250, 350, 250, 12, 20]);
     assert.deepStrictEqual([r.cities[0].name, r.cities[0].region, r.cities[0].newUsers, r.cities[0].keyEvents], ['Kingsville', 'Texas', 120, 9]);
-    assert.deepStrictEqual(r.keyEventNames, [{ name: 'generate_lead', count: 25, revenue: 0 }]); assert.deepStrictEqual(r.devices, []); assert.ok(r.warnings.some((w) => /Devices.*quota/.test(w)));
+    assert.deepStrictEqual(r.keyEventNames, [{ name: 'generate_lead', count: 25, revenue: 0, counted: true }]); assert.deepStrictEqual(r.devices, []); assert.ok(r.warnings.some((w) => /Devices.*quota/.test(w)));
   });
 
   await t('AI campaign draft: parses, clamps to the budget ceiling, drops unknown values', async () => {
@@ -559,6 +560,83 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', 
       await assert.rejects(ai.ask({ provider: 'claude-cli', question: 'q', summary: summ, workspace: 'W' }), /isn’t signed in.*Tried ~\/\.local\/bin\/claude: not signed in · the copy inside the Claude app: not signed in/);
       assert.strictEqual((await ai.detect('claude-cli')).copies.length, 2);
     } finally { process.env.HOME = oldHome; process.env.PATH = oldPath; ai._test.setTerminalPath(null); fs.rmSync(tmp, { recursive: true, force: true }); }
+  });
+
+  // ---- 0.9.0: conversions, reviews, sturdier network ----
+  const conv = require('../src/conversions');
+  await t('conversions (Meta): one lead counted once, clicks and views never, real sign-ups only', () => {
+    const plan = conv.metaPlan({ resultActions: 'lead' });
+    const A = (o) => Object.entries(o).map(([action_type, value]) => ({ action_type, value: String(value) }));
+    assert.strictEqual(conv.countMeta(A({ lead: 12, 'offsite_conversion.fb_pixel_lead': 7, 'onsite_conversion.lead_grouped': 5, link_click: 900, landing_page_view: 600 }), plan), 12);
+    assert.strictEqual(conv.countMeta(A({ 'offsite_conversion.fb_pixel_lead': 7, 'onsite_conversion.lead_grouped': 5 }), plan), 12, 'website + instant form add up when there is no roll-up');
+    assert.strictEqual(conv.countMeta(A({ link_click: 900, landing_page_view: 600, 'offsite_conversion.fb_pixel_view_content': 300, post_engagement: 50 }), conv.metaPlan({ resultActions: 'link_click, landing_page_view, view_content' })), 0);
+    const two = conv.metaPlan({ resultActions: 'lead, complete_registration' });
+    assert.deepStrictEqual(two.families.sort(), ['lead', 'registration']);
+    assert.strictEqual(conv.countMeta(A({ lead: 10, complete_registration: 4, 'offsite_conversion.fb_pixel_complete_registration': 4 }), two), 14);
+    assert.strictEqual(meta._test.sumActions(A({ lead: 3, 'onsite_conversion.lead_grouped': 3 }), ['lead', 'onsite_conversion.lead_grouped']), 3);
+  });
+  await t('conversions (Meta): automatic plan follows what ad sets optimize for; checks flag likely mistakes', () => {
+    const sets = [{ optimization_goal: 'OFFSITE_CONVERSIONS', promoted_object: { custom_event_type: 'COMPLETE_REGISTRATION' }, effective_status: 'ACTIVE', name: 'A' },
+      { optimization_goal: 'LINK_CLICKS', effective_status: 'ACTIVE', name: 'B' }, { optimization_goal: 'LEAD_GENERATION', effective_status: 'ARCHIVED', name: 'C' }];
+    const p = conv.metaPlan({}, sets); assert.deepStrictEqual([p.source, p.families], ['auto', ['registration']]);
+    assert.deepStrictEqual(conv.metaPlan({}, [], [{ action_type: 'link_click', value: 500 }, { action_type: 'lead', value: 9 }, { action_type: 'purchase', value: 2 }]).families, ['lead']);
+    assert.strictEqual(conv.adsetGoal({ optimization_goal: 'OFFSITE_CONVERSIONS', promoted_object: { custom_event_type: 'ADD_TO_CART' } }).conversion, false);
+    const plan = { ...conv.metaPlan({ resultActions: 'lead, registration' }), adsets: sets.map((s) => ({ ...s, status: s.effective_status, ...conv.adsetGoal(s) })) };
+    const chk = conv.metaCheck({ inline_link_clicks: '40', actions: [{ action_type: 'lead', value: '60' }, { action_type: 'complete_registration', value: '58' }, { action_type: 'link_click', value: '40' }] }, plan);
+    assert.ok(chk.warnings.some((w) => /counted twice/.test(w.text)), 'lead and registration nearly equal');
+    assert.ok(chk.warnings.some((w) => w.level === 'bad' && /more than your 40 link clicks/.test(w.text)));
+    assert.ok(chk.warnings.some((w) => /optimizes for link clicks/.test(w.text)));
+    assert.deepStrictEqual(chk.rows.find((r) => r.type === 'link_click'), { type: 'link_click', count: 40, cost: null, family: null, familyLabel: null, cls: 'engagement', clsLabel: 'Click or engagement, not a conversion', channel: 'agg', counted: false });
+  });
+  await t('conversions (GA4): browsing key events are left out of every key-event number', async () => {
+    const ga4 = require('../src/connectors/ga4'); conv.clearGa4();
+    const p = conv.ga4Plan({}, [{ name: 'generate_lead' }, { name: 'page_view' }]);
+    assert.deepStrictEqual([p.counted, p.filtered], [['generate_lead'], true]);
+    assert.deepStrictEqual(conv.ga4Plan({ countEvents: 'page_view' }, [{ name: 'generate_lead' }, { name: 'page_view' }]).counted, ['page_view']);
+    let filtered;
+    const f = async (u, o) => { const b = JSON.parse(o.body); filtered = b.dimensionFilter; return j({ rowCount: 1, rows: [{ dimensionValues: [{ value: 'Paid Social' }], metricValues: [{ value: '7' }] }] }); };
+    const rows = [{ dimensionValues: [{ value: 'Paid Social' }], metricValues: [{ value: '100' }, { value: '900' }] }, { dimensionValues: [{ value: 'Direct' }], metricValues: [{ value: '50' }, { value: '400' }] }];
+    await ga4.patchKeyEvents({ propertyId: '1', accessToken: 't' }, p, rows, ['sessionDefaultChannelGroup'], ['sessions', 'keyEvents'], [{ startDate: 'a', endDate: 'b' }], f);
+    assert.deepStrictEqual(filtered.filter.inListFilter.values, ['generate_lead']);
+    assert.deepStrictEqual(rows.map((r) => r.metricValues[1].value), ['7', '0']);
+    const chk = conv.ga4Check(p, [{ name: 'generate_lead', counting: 'ONCE_PER_SESSION' }, { name: 'page_view' }], [{ name: 'generate_lead', count: 700 }, { name: 'page_view', count: 5000 }], 1000);
+    assert.ok(chk.warnings.some((w) => /page_view/.test(w.text)) && chk.warnings.some((w) => w.level === 'bad' && /page load/.test(w.text)));
+  });
+  await t('conversions (Google Ads): primary page-view actions are taken out of synced conversions', async () => {
+    const gads = require('../src/connectors/google-ads');
+    const f = async (u, o) => { const q = JSON.parse(o.body).query;
+      if (/FROM conversion_action/.test(q)) return j({ results: [{ conversionAction: { id: '1', name: 'Sign-up', category: 'SIGNUP', primaryForGoal: true, status: 'ENABLED' } }, { conversionAction: { id: '2', name: 'Visit', category: 'PAGE_VIEW', primaryForGoal: true, status: 'ENABLED' } }] });
+      if (/segments.conversion_action/.test(q)) return j({ results: [{ campaign: { id: '9' }, segments: { date: '2026-12-01', conversionAction: 'customers/1/conversionActions/2' }, metrics: { conversions: 40 } }, { campaign: { id: '9' }, segments: { date: '2026-12-01', conversionAction: 'customers/1/conversionActions/1' }, metrics: { conversions: 3 } }] });
+      return j({ results: [{ campaign: { id: '9', name: 'Search' }, segments: { date: '2026-12-01' }, metrics: { costMicros: '5000000', impressions: '100', clicks: '10', conversions: 43 } }] }); };
+    const out = await gads.sync({ customerId: '1', developerToken: 'd', accessToken: 'a' }, { since: '2026-12-01', until: '2026-12-01' }, f);
+    assert.strictEqual(out.facts[0].conversions, 3);
+    const keep = await gads.sync({ customerId: '1', developerToken: 'd', accessToken: 'a', excludeActions: 'none' }, { since: '2026-12-01', until: '2026-12-01' }, f);
+    assert.strictEqual(keep.facts[0].conversions, 43);
+    const chk = conv.gadsCheck(conv.gadsPlan({}, [{ id: '2', name: 'Visit', category: 'PAGE_VIEW', primary: true }]), [{ id: '2', name: 'Visit', category: 'PAGE_VIEW', primary: true }], []);
+    assert.ok(chk.warnings[0].text.includes('Lumen leaves it out'));
+  });
+  await t('network: reads retry on 503 and Meta rate limits; changes are never retried; timeouts explain themselves', async () => {
+    const { robust } = require('../src/net');
+    let n = 0; const flaky = async () => (++n < 3 ? { ok: false, status: 503, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ ok: 1 }) });
+    const r = await robust(flaky, { delays: [1, 1, 1] })('https://graph.facebook.com/v26.0/me'); assert.strictEqual(r.status, 200); assert.strictEqual(n, 3);
+    let m = 0; const limited = async () => { m++; const body = { error: { code: 17, message: 'User request limit reached' } }; return m < 2 ? { ok: false, status: 400, json: async () => body, clone: () => ({ json: async () => body }) } : { ok: true, status: 200, json: async () => ({}) }; };
+    await robust(limited, { delays: [1] })('https://graph.facebook.com/v26.0/act_1/insights'); assert.strictEqual(m, 2);
+    let k = 0; const post = async () => { k++; return { ok: false, status: 503, json: async () => ({}) }; };
+    await robust(post, { delays: [1] })('https://graph.facebook.com/v26.0/1/messages', { method: 'POST' }); assert.strictEqual(k, 1);
+    let g = 0; await robust(async () => { g++; return { ok: false, status: 500, json: async () => ({}) }; }, { delays: [1] })('https://analyticsdata.googleapis.com/v1beta/properties/1:runReport', { method: 'POST' }); assert.strictEqual(g, 4);
+    const slow = (u, o) => new Promise((_, rej) => o.signal.addEventListener('abort', () => { const e = new Error('aborted'); e.name = 'AbortError'; rej(e); }));
+    await assert.rejects(robust(slow, { timeoutMs: 20, retries: 0 })('https://graph.facebook.com/x'), /No answer from graph.facebook.com/);
+  });
+  await t('Google reviews: looks up names, reads rating, count and reviews, stores a daily point per location', async () => {
+    const gr = require('../src/connectors/google-reviews'); const seen = [];
+    const f = async (u, o) => { seen.push([u, o.headers['X-Goog-FieldMask']]);
+      if (u.endsWith(':searchText')) return j({ places: [{ id: 'ChIJabcdefghijklmnopqrstuv' }] });
+      return j({ id: 'ChIJabcdefghijklmnopqrstuv', displayName: { text: 'Lyte Fiber' }, formattedAddress: '1 Main St, Kingsville, TX 78363, USA', rating: 4.6, userRatingCount: 212, reviews: [{ rating: 5, text: { text: 'Great' }, authorAttribution: { displayName: 'Maria' }, publishTime: '2026-12-10T10:00:00Z' }] }); };
+    const out = await gr.sync({ apiKey: 'k', places: 'Lyte Fiber, Kingsville TX' }, { until: '2026-12-14' }, f);
+    assert.deepStrictEqual(out.series, [{ metric: 'review_rating', dim: 'Lyte Fiber', date: '2026-12-14', value: 4.6 }, { metric: 'review_count', dim: 'Lyte Fiber', date: '2026-12-14', value: 212 }]);
+    assert.strictEqual(out.snapshots[0].payload.reviews[0].author, 'Maria'); assert.ok(seen[1][1].includes('reviews'));
+    const bad = async () => j({ error: { message: 'Places API (New) has not been used in project 1 before or it is disabled' } }, false);
+    await assert.rejects(gr.test({ apiKey: 'k', places: 'ChIJabcdefghijklmnopqrstuv' }, bad), /turn on “Places API \(New\)”/);
   });
 
   console.log(`\n${n} passed`);
