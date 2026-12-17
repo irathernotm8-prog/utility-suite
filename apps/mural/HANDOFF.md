@@ -103,6 +103,19 @@ Ship: bump `version` in `package.json`, then `./utility note mural "what changed
   checks now compare against where the pointer is, since bigger default widgets can sit under it. Three shader checks
   fail under Xvfb's SwiftShader in this container (they did before 0.4.0 too).
 
+## 0.4.1: widgets crept left after Spaces / full-screen apps (Mac)
+
+- **Bug.** Switching to a full-screen app and back moved widgets a little further left each time. Cause: every report of
+  macOS's own widgets (and every work-area change) re-ran `Widgets.arrange()`, which *saved* the result. During a Space
+  switch those Notification Center windows slide past and the menu bar / Dock disappear, so Mural saw them in passing
+  spots, bumped its widgets to the nearest free cells and stored that as their place, cumulatively.
+- **Fix.** `inst.g` is now a widget's home and only changes when the user places it (`moved`), when it's new, or when the
+  grid setting changes. Dodging native widgets or a smaller area only sets `inst.view` (never saved; `save()` drops it).
+  The layer shows `view`. Native widget positions are taken only after holding still for 2 s (`NATIVE_SETTLE_MS`), layers
+  hidden behind a full-screen app don't lay out (they re-layout on thaw), and on a Mac `areaOf()` keeps the work area last
+  seen with the menu bar showing. Regression test in `npm test` (fails on 0.4.0), 15 checks; `ui.js` 54 pass.
+- Widgets that already drifted keep their drifted spot (their old place wasn't kept); drag them back once.
+
 ## Rules specific to Mural
 
 - **The runtime is shared.** `src/renderer/runtime/*` runs on the desktop, in the Studio, on Library cards and in
@@ -119,6 +132,8 @@ Ship: bump `version` in `package.json`, then `./utility note mural "what changed
   P/Invoke callbacks local and `GC.KeepAlive` them. `npm test` checks the obvious ones.
 - **Widgets can only do what they declared.** Add new SDK calls in `WidgetLayer.call()` behind a permission, and keep the
   CSP in `main.js` (mural://widget) in step with `network`.
+- **Only the user moves widgets.** Never save a placement that came from the environment (native widgets, work area,
+  transitions) — compute it into `inst.view`.
 - **No widgets, no window.** `WidgetLayer.sync()` closes a display's layer when it has none (except while arranging).
 - `src/suitelink.js` is a copy of `tools/suitelink.js` — don't edit it here.
 

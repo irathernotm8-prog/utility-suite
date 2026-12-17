@@ -213,6 +213,32 @@ test('macOS grid: same cells as macOS’s own widgets, native sizes only, lines 
   }
 });
 
+test('widgets never creep: Spaces / full-screen switches (macOS widgets sliding past, a full-screen work area) don\'t move them', () => {
+  const { Widgets } = require('../src/core/widgets');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mural-drift-'));
+  const W = new Widgets({ builtinDir: path.join(__dirname, '..', 'src', 'widgets'), userDir: path.join(tmp, 'W'), dataDir: tmp });
+  const b = { width: 1512, height: 982 }, normal = { x: 0, y: 33, width: 1512, height: 875 }, full = { x: 0, y: 0, width: 1512, height: 982 };
+  const nativeHome = [{ x: 16, y: 49, w: 164, h: 164 }, { x: 196, y: 49, w: 344, h: 164 }]; // two macOS widgets, top-left
+  for (const t of ['builtin/clock', 'builtin/weather', 'builtin/todo', 'builtin/calendar']) W.add(t, '1', b);
+  W.arrange('1', b, normal, 'macos', null, nativeHome);
+  const snap = () => JSON.stringify(W.instances('1').map((i) => [i.id, i.g, i.view]));
+  const before = snap(); const saved = fs.readFileSync(path.join(tmp, 'widgets.json'), 'utf8');
+  for (let n = 0; n < 12; n++) {
+    // mid-slide: macOS's widgets reported further and further left, and a full-screen Space's work area
+    const shift = -((n % 4) + 1) * 300;
+    W.arrange('1', b, full, 'macos', null, nativeHome.map((r) => ({ ...r, x: r.x + shift + 900 })));
+    W.arrange('1', b, normal, 'macos', null, nativeHome.map((r) => ({ ...r, x: r.x + 180 })));
+    W.arrange('1', b, normal, 'macos', null, []);
+    W.arrange('1', b, normal, 'macos', null, nativeHome); // settled again
+  }
+  assert.strictEqual(snap(), before, 'every widget is back exactly where it was');
+  assert.strictEqual(fs.readFileSync(path.join(tmp, 'widgets.json'), 'utf8'), saved, 'and nothing was saved along the way');
+  assert(!/"view"/.test(saved), 'where a widget is shown for the moment is never saved');
+  // a real move by the user is still remembered
+  const w0 = W.instances('1')[0]; W.update(w0.id, { x: 900, y: 500, w: w0.w, h: w0.h }); W.arrange('1', b, normal, 'macos', w0.id, nativeHome);
+  assert(W.instance(w0.id).g.col > 3, 'a widget the user moves keeps its new home');
+});
+
 (async () => {
   let failed = 0;
   for (const t of tests) { try { await t.fn(); console.log('ok   ' + t.name); } catch (e) { failed++; console.log('FAIL ' + t.name + '\n     ' + (e.stack || e).toString().split('\n').slice(0, 3).join('\n     ')); } }

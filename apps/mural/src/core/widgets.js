@@ -134,7 +134,7 @@ class Widgets {
     this.state = { instances: [], ...(readJSON(this.file) || {}) };
     if (!Array.isArray(this.state.instances)) this.state.instances = [];
   }
-  save() { const tmp = this.file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(this.state, null, 1)); fs.renameSync(tmp, this.file); }
+  save() { const tmp = this.file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(this.state, (k, v) => (k === 'view' ? undefined : v), 1)); fs.renameSync(tmp, this.file); }
 
   // ------------------------------------------------------------------------------------------------- types
   dirOf(type) { const m = /^(builtin|user)\/([a-z0-9-]+)$/.exec(String(type || '')); if (!m) return null; return path.join(m[1] === 'builtin' ? this.builtinDir : this.userDir, m[2]); }
@@ -228,20 +228,27 @@ class Widgets {
    * macOS's own widgets on this display (layer coordinates). Saves any change.
    */
   arrange(display, bounds, area, size, moved = null, native = []) {
+    // A widget's cells (inst.g) are its home: they only change when the user places it (moved), when it's new, or when
+    // the grid itself is changed in settings. Everything else — macOS's own widgets appearing or sliding past while
+    // Spaces animate, a smaller work area for a moment — only changes where it's *shown* this time (inst.view), never
+    // where it lives. So nothing can creep a little further each time the desktop changes.
     const G = gridFor(area, size, size === 'macos' && native.length ? native[0] : null); const list = this.instances(display).slice().sort((a, b) => (a.id === moved ? 1 : 0) - (b.id === moved ? 1 : 0) || (a.placed || 0) - (b.placed || 0));
     let changed = false;
     // the cells macOS's own widgets sit on are taken before any of ours are placed
     const taken = G.on ? native.map((r) => cellsUnder(r, G)).filter(Boolean) : []; G.nativeCells = taken.slice();
     for (const i of list) {
       const t = this.read(i.type); const min = t ? t.manifest.size : { minW: 0, minH: 0 };
-      if (!G.on) { const c = this.clamp(i, bounds); if (c.x !== i.x || c.y !== i.y || c.w !== i.w || c.h !== i.h) { Object.assign(i, { x: c.x, y: c.y, w: c.w, h: c.h }); changed = true; } continue; }
-      let want = i.g && i.g.size === size && i.id !== moved ? { col: i.g.col, row: i.g.row, cols: i.g.cols, rows: i.g.rows } : snapToGrid(i, G, min.minW, min.minH);
+      if (!G.on) { const c = this.clamp(i, bounds); i.view = { x: c.x, y: c.y, w: c.w, h: c.h }; continue; }
+      const home = i.g && i.g.size === size && i.id !== moved;
+      let want = home ? { col: i.g.col, row: i.g.row, cols: i.g.cols, rows: i.g.rows } : snapToGrid(i, G, min.minW, min.minH);
       ({ cols: want.cols, rows: want.rows } = fitFamily(Math.min(want.cols, G.cols), Math.min(want.rows, G.rows), G));
       const spot = nearestFree(want, taken, G) || want;
       taken.push(spot);
       const px = cellsToPx(spot, G);
-      const g = { size, ...spot };
-      if (!i.g || JSON.stringify(i.g) !== JSON.stringify(g) || i.x !== px.x || i.y !== px.y || i.w !== px.w || i.h !== px.h) { i.g = g; Object.assign(i, px); changed = true; }
+      i.view = px;
+      if (!home) { // a real placement: remember it
+        i.g = { size, ...spot }; Object.assign(i, px); changed = true;
+      }
       if (!i.placed) { i.placed = Date.now(); changed = true; }
     }
     if (changed) this.save();

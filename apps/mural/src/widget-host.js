@@ -13,6 +13,8 @@ const { NATIVE_INSET } = require('./core/widgets');
 /** The grid in use. "Match macOS" is the default on a Mac and only offered there (it's harmless anywhere else). */
 const gridSetting = (s) => s.widgetGrid || (process.platform === 'darwin' ? 'macos' : 'medium');
 
+const NATIVE_SETTLE_MS = 2000;
+
 class WidgetLayer extends EventEmitter {
   constructor({ electron, widgets, host, desktop, store, preload, log }) {
     super();
@@ -23,7 +25,15 @@ class WidgetLayer extends EventEmitter {
   start() {
     this.host.on('state', () => this.followHost());
     // macOS's own desktop widgets (from the desktop helper): the grid lines up with them and keeps off their cells
-    if (typeof this.desktop.on === 'function') this.desktop.on('native', (rects) => { this.native = rects || []; this.pushAll(); this.emit('changed'); });
+    // macOS's own widgets: only take a new position once it has held still for 2 s (the helper looks every 1.5 s). While
+    // Spaces or full-screen apps animate, those windows slide past in passing positions; acting on those moved ours.
+    if (typeof this.desktop.on === 'function') this.desktop.on('native', (rects) => {
+      clearTimeout(this.nativeTimer); const next = rects || [];
+      this.nativeTimer = setTimeout(() => {
+        if (JSON.stringify(next) === JSON.stringify(this.native)) return;
+        this.native = next; this.pushAll(); this.emit('changed');
+      }, NATIVE_SETTLE_MS);
+    });
     let deb = 0; this.host.on('displays', () => { clearTimeout(deb); deb = setTimeout(() => this.sync(), 400); });
     this.fitTimer = setInterval(() => { for (const L of this.layers.values()) this.fit(L); }, 5000);
     this.sync();
@@ -95,8 +105,20 @@ class WidgetLayer extends EventEmitter {
     if (Math.abs(have.x - want.x) > 1 || Math.abs(have.y - want.y) > 1 || Math.abs(have.width - want.width) > 1 || Math.abs(have.height - want.height) > 1) w.setBounds(want);
   }
 
-  /** The usable part of a display (not under the menu bar, Dock or taskbar), in the layer's own coordinates. */
-  areaOf(d) { const b = d.bounds, w = d.workArea || b; return { x: w.x - b.x, y: w.y - b.y, width: w.width, height: w.height }; }
+  /**
+   * The usable part of a display (not under the menu bar, Dock or taskbar), in the layer's own coordinates. On a Mac a
+   * full-screen Space hides the menu bar and Dock, so the work area briefly becomes the whole screen; widgets live on the
+   * normal desktop, so keep using the last work area seen with the menu bar showing.
+   */
+  areaOf(d) {
+    const b = d.bounds, w = d.workArea || b, k = this.key(d);
+    this.areas = this.areas || new Map();
+    const menuBarShowing = w.y > b.y;
+    if (process.platform === 'darwin' && !menuBarShowing && this.areas.has(k)) { const a = this.areas.get(k); if (a.bw === b.width && a.bh === b.height) return a.area; }
+    const area = { x: w.x - b.x, y: w.y - b.y, width: w.width, height: w.height };
+    if (menuBarShowing || process.platform !== 'darwin') this.areas.set(k, { area, bw: b.width, bh: b.height });
+    return area;
+  }
   /** macOS's own widgets on display d: their visible rectangles (the window minus its 8 pt margin), layer coordinates. */
   nativeOn(d) {
     if (!d) return []; const b = d.bounds, I = NATIVE_INSET;
@@ -112,7 +134,7 @@ class WidgetLayer extends EventEmitter {
     G.native = native;
     const list = this.widgets.instances(k).sort((a, z) => a.z - z.z).map((i) => {
       const t = this.widgets.read(i.type); if (!t) return null;
-      const c = G.on ? i : this.widgets.clamp(i, b);
+      const c = { ...i, ...(i.view || (G.on ? {} : this.widgets.clamp(i, b))) }; delete c.view; // where it shows this time
       return { ...c, name: t.manifest.name, url: `mural://widget/${i.type}/${t.manifest.page}?i=${i.id}`, permissions: t.manifest.permissions, resizable: t.manifest.size.resizable, minW: t.manifest.size.minW, minH: t.manifest.size.minH };
     }).filter(Boolean);
     if (L) { L.rects = list.map((i) => ({ x: i.x, y: i.y, w: i.w, h: i.h })); L.grid = G; }
@@ -120,6 +142,9 @@ class WidgetLayer extends EventEmitter {
   }
   push(k, moved = null) {
     const L = this.layers.get(k); if (!L || !L.win || L.win.isDestroyed()) return;
+    // hidden behind a full-screen app: nothing to show, and the desktop is mid-change; lay out again on the way back
+    if (L.frozen && !this.editing && !moved) { L.stale = true; return; }
+    L.stale = false;
     const s = this.store.get(); const widgets = this.layoutFor(k, moved);
     L.win.webContents.send('wl:layout', { display: k, editing: this.editing, widgets, grid: L.grid, native: L.grid ? L.grid.native : [], location: s.location, platform: process.platform });
   }
@@ -182,6 +207,7 @@ class WidgetLayer extends EventEmitter {
     setTimeout(() => { if (!L.frozen || !L.win || L.win.isDestroyed()) return; try { if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); wc.debugger.sendCommand('Page.setWebLifecycleState', { state: 'frozen' }).catch(() => {}); } catch (_) {} }, 150);
   }
   thaw(L) {
+    if (L.stale) setTimeout(() => { if (!L.frozen) this.push(L.key); }, 400);
     L.frozen = false; const wc = L.win.webContents;
     try { if (wc.debugger.isAttached()) wc.debugger.sendCommand('Page.setWebLifecycleState', { state: 'active' }).catch(() => {}); } catch (_) {}
     setTimeout(() => { if (L.win && !L.win.isDestroyed()) wc.send('wl:resume'); }, 30);
@@ -240,7 +266,7 @@ class WidgetLayer extends EventEmitter {
   }
 
   status() { return { editing: this.editing, native: (this.native || []).length, layers: [...this.layers.values()].map((L) => ({ display: L.key, frozen: L.frozen, ignoring: L.ignoring, widgets: this.widgets.instances(L.key).length })) }; }
-  stop() { clearInterval(this.hitTimer); clearInterval(this.fitTimer); for (const k of [...this.layers.keys()]) this.closeLayer(k); for (const c of this.suite.values()) try { c.stop(); } catch (_) {} }
+  stop() { clearTimeout(this.nativeTimer); clearInterval(this.hitTimer); clearInterval(this.fitTimer); for (const k of [...this.layers.keys()]) this.closeLayer(k); for (const c of this.suite.values()) try { c.stop(); } catch (_) {} }
 }
 
 module.exports = { WidgetLayer, gridSetting };
