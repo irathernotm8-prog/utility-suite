@@ -3,6 +3,8 @@
 // pictures and vectors; whatever is left (gradients, shadows, canvas, effects) is one background picture.
 import { fabric, uid } from './editor/fab.js';
 import { loadImage, makeSvg } from './editor/objects.js';
+import { htmlApi } from './html-layer.js';
+import { makeGradient } from './editor/editor.js';
 import { ensureFont, bundledFonts } from './fonts.js';
 import { busy, toast, toastErr } from './ui.js';
 
@@ -13,10 +15,10 @@ export async function htmlToLayers(ed, o, { remove = false, t } = {}) {
   const hl = o.ro2Html; const b = busy('Turning the HTML into layers…');
   try {
     const tt = t != null ? t : hl.poster != null ? hl.poster : hl.animated ? Math.max(0, hl.duration - 1 / 30) : 0;
-    const ex = await window.ro2.html.layers({ html: hl.html, w: hl.w, h: hl.h }, { t: tt * 1000, scale: Math.min(2, Math.max(1, (o.getScaledWidth() / hl.w) * 1.5)) });
-    const el = o.getElement(); const k = el.naturalWidth / hl.w; const M = o.calcTransformMatrix();
+    const ex = await htmlApi.layers({ html: hl.html, w: hl.w, h: hl.h }, { t: tt * 1000, scale: Math.min(2, Math.max(1, (o.getScaledWidth() / hl.w) * 1.5)) });
+    const k = o.width / hl.w; const M = o.calcTransformMatrix(); // object space (the picture may be drawn from a sharper copy)
     const sx = Math.abs(o.scaleX) * k, sy = Math.abs(o.scaleY) * k; const angle = o.angle || 0;
-    const at = (x, y) => fabric.util.transformPoint(new fabric.Point(x * k - el.naturalWidth / 2, y * k - el.naturalHeight / 2), M);
+    const at = (x, y) => fabric.util.transformPoint(new fabric.Point(x * k - o.width / 2, y * k - o.height / 2), M);
     const place = (obj, r, { natW, natH } = {}) => { const c = at(r.x + r.w / 2, r.y + r.h / 2); obj.set({ left: c.x, top: c.y, angle: angle + (r.angle || 0), opacity: r.opacity ?? 1, ...(natW ? { scaleX: (r.w * sx) / natW, scaleY: (r.h * sy) / natH } : {}) }); obj.id = uid(); return obj; };
     const items = [];
     // what couldn't become a layer
@@ -24,6 +26,9 @@ export async function htmlToLayers(ed, o, { remove = false, t } = {}) {
     if (hasInk(bgEl)) { const bg = new fabric.FabricImage(bgEl, { ro2Name: 'Background (from HTML)', assetId: ed.addAsset(bgUrl) }); place(bg, { x: 0, y: 0, w: hl.w, h: hl.h }, { natW: bgEl.naturalWidth, natH: bgEl.naturalHeight }); items.push({ z: -1, o: bg }); }
     for (const r of ex.boxes) {
       const rect = new fabric.Rect({ width: r.w * sx, height: r.h * sy, rx: Math.min(r.radius * sx, (r.w * sx) / 2), ry: Math.min(r.radius * sy, (r.h * sy) / 2), fill: r.fill === 'transparent' ? 'rgba(0,0,0,0)' : r.fill, stroke: r.stroke || null, strokeWidth: r.stroke ? r.strokeWidth * sx : 0, strokeUniform: true, ro2Name: 'Box' });
+      const g = r.gradient && cssGradient(r.gradient);
+      if (g) { rect.set({ fill: makeGradient(g) }); rect.ro2Fill = g; }
+      const shd = r.shadow && cssShadow(r.shadow, sx); if (shd) rect.set({ shadow: shd });
       items.push({ z: r.z, o: place(rect, r) });
     }
     for (const r of ex.images) {
@@ -64,3 +69,23 @@ function hasInk(im) { // skip an all-clear background
   const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 64, 64);
   const d = x.getImageData(0, 0, 64, 64).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 8) return true; return false;
 }
+
+// CSS gradient (computed style) → RO2's gradient spec { type, angle, stops }
+function cssGradient(css) {
+  const m = /^(linear|radial)-gradient\((.*)\)$/s.exec(css.trim()); if (!m) return null;
+  const parts = m[2].split(/,(?![^(]*\))/).map((x) => x.trim()); let angle = 180;
+  const KW = { 'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270, 'to top right': 45, 'to right top': 45, 'to bottom right': 135, 'to right bottom': 135, 'to bottom left': 225, 'to left bottom': 225, 'to top left': 315, 'to left top': 315 };
+  if (m[1] === 'linear') { if (/^-?[\d.]+(deg|turn|rad)$/.test(parts[0])) { const v = parseFloat(parts[0]); angle = /turn/.test(parts[0]) ? v * 360 : /rad/.test(parts[0]) ? (v * 180) / Math.PI : v; parts.shift(); } else if (KW[parts[0]] != null) angle = KW[parts.shift()]; }
+  else if (!/^(rgb|#|hsl|[a-z]+\s*$)/.test(parts[0]) || /circle|ellipse|at /.test(parts[0])) parts.shift();
+  const stops = parts.map((p) => { const c = /^((?:rgba?|hsla?)\([^)]*\)|#[0-9a-f]+|[a-z]+)\s*(-?[\d.]+%)?/i.exec(p); return c ? { color: c[1], offset: c[2] != null ? parseFloat(c[2]) / 100 : null } : null; }).filter(Boolean);
+  if (stops.length < 2) return null;
+  stops.forEach((st, i) => { if (st.offset == null) st.offset = i / (stops.length - 1); st.offset = Math.max(0, Math.min(1, st.offset)); });
+  return { type: m[1], angle: (((angle - 90) % 360) + 360) % 360, stops };
+}
+// "rgba(0, 0, 0, 0.2) 0px 10px 30px 0px" → fabric shadow at the layer's scale
+function cssShadow(css, k) {
+  const c = /((?:rgba?|hsla?)\([^)]*\)|#[0-9a-f]+)/i.exec(css); const nums = css.replace(c ? c[0] : '', '').trim().split(/\s+/).map(parseFloat).filter((n) => !isNaN(n));
+  if (!c || nums.length < 2) return null;
+  return new fabric.Shadow({ color: c[1], offsetX: nums[0] * k, offsetY: nums[1] * k, blur: (nums[2] || 0) * k });
+}
+export { cssGradient };

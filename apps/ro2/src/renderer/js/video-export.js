@@ -2,7 +2,7 @@
 // layers); HTML layers that animate and video clips stay live and are recorded by the main process (src/video.js).
 import { fabric } from './editor/fab.js';
 import { ensureFontsFor } from './fonts.js';
-import { sharpenHtml } from './html-layer.js';
+import { sharpenHtml, htmlApi } from './html-layer.js';
 
 export const TRANSITIONS = [
   ['none', 'Cut'], ['fade', 'Fade'], ['fadeblack', 'Fade to black'], ['fadewhite', 'Fade to white'], ['dissolve', 'Dissolve'],
@@ -51,7 +51,7 @@ async function pageLayers(ed, i, scale) {
   for (const j of objs) {
     if (!moving(j)) { run.push(j); continue; }
     await flush(true);
-    if (j.ro2Html) { const key = await window.ro2.html.register({ html: j.ro2Html.html, w: j.ro2Html.w, h: j.ro2Html.h }); layers.push({ kind: 'html', key, w: j.ro2Html.w, h: j.ro2Html.h, ...geometry(j, scale) }); }
+    if (j.ro2Html) { const key = await htmlApi.register({ html: j.ro2Html.html, w: j.ro2Html.w, h: j.ro2Html.h }); layers.push({ kind: 'html', key, w: j.ro2Html.w, h: j.ro2Html.h, ...geometry(j, scale) }); }
     else { const v = j.ro2Video; layers.push({ kind: 'video', path: v.path, in: v.in || 0, out: v.out ?? v.duration, hasAudio: !!v.hasAudio, muted: !!v.muted, volume: v.volume ?? 1, ...geometry(j, scale) }); }
   }
   await flush(first);

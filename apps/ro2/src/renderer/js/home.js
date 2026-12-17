@@ -1,23 +1,8 @@
-// Home: start something new (size, template, photo) or pick up a recent design.
+// Home: start something new (size or photo) or pick up a recent design.
 import { h, ico, menu, promptBox, confirmBox, toastErr, esc } from './ui.js';
 import { app, newDesign, openFile, quickPhoto } from './app.js';
 import { QUICK_SIZES } from './sizes.js';
-import { TEMPLATES, buildTemplate } from './templates.js';
-import { fabric } from './editor/fab.js';
-import { makeGradient } from './editor/editor.js';
 
-const tcache = new Map();
-export async function thumbOfTemplate(t) {
-  if (tcache.has(t.id)) return tcache.get(t.id);
-  const p = (async () => {
-    const k = 320 / Math.max(t.w, t.h); const el = document.createElement('canvas');
-    const sc = new fabric.StaticCanvas(el, { width: t.w, height: t.h, enableRetinaScaling: false, renderOnAddRemove: false });
-    const bg = new fabric.Rect({ left: t.w / 2, top: t.h / 2, width: t.w, height: t.h, strokeWidth: 0, fill: t.bg.gradient ? makeGradient(t.bg.gradient) : t.bg.color });
-    sc.add(bg, ...(await buildTemplate(t)));
-    const url = sc.toCanvasElement(k).toDataURL('image/webp', 0.85); sc.dispose(); return url;
-  })();
-  tcache.set(t.id, p); return p;
-}
 const ago = (t) => { const s = (Date.now() - t) / 1000; if (s < 60) return 'Just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; if (s < 86400 * 7) return `${Math.round(s / 86400)} d ago`; return new Date(t).toLocaleDateString(); };
 
 export async function renderHome() {
@@ -43,14 +28,6 @@ export async function renderHome() {
   for (const [name, w, hh] of QUICK_SIZES) {
     const k = 64 / Math.max(w, hh);
     pr.append(h('div.preset', { on: { click: () => newDesign(w, hh, name) } }, h('div.pv', h('i', { style: { width: w * k + 'px', height: hh * k + 'px' } })), h('b', name), h('span', `${w} × ${hh}`)));
-  }
-  // templates
-  wrap.append(h('div.home-h', h('h2', 'Templates')));
-  const tg = h('div.templates-row'); wrap.append(tg);
-  for (const t of TEMPLATES) {
-    const im = h('img');
-    tg.append(h('div.tcard', { on: { click: () => newDesign(t.w, t.h, t.name, { template: t }) } }, h('div.th', im), h('b', t.name), h('span', `${t.tag} · ${t.w} × ${t.h}`)));
-    thumbOfTemplate(t).then((u) => { im.src = u; }).catch(() => {});
   }
   // recent
   wrap.append(h('div.home-h', h('h2', 'Your designs'), h('a', { on: { click: async () => { const i = await window.ro2.info(); window.ro2.shell.reveal(i.designsFolder); } } }, 'Show folder')));

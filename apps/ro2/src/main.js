@@ -69,6 +69,7 @@ function serveFile(file, root, { cors = false, range = null } = {}) {
   const stream = fs.createReadStream(resolved);
   return new Response(require('stream').Readable.toWeb(stream), { status: 200, headers });
 }
+const sharedAssets = new Map(); // asset id → { buf, type }, shared by the window for HTML layers
 function ro2Protocol(req) {
   const u = new URL(req.url);
   const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
@@ -76,6 +77,10 @@ function ro2Protocol(req) {
   if (u.host === 'models') return serveFile(path.join(modelsFolder(), rel), modelsFolder());
   if (u.host === 'brand') return serveFile(brand.logoPath(rel), brand.logoPath(''), { cors: true });
   if (u.host === 'html') return html.serve(u);
+  if (u.host === 'asset') { // pictures from the open design, for HTML layers (<img src="ro2://asset/<id>">)
+    const a = sharedAssets.get(rel); if (!a) return new Response('Not found', { status: 404 });
+    return new Response(a.buf, { status: 200, headers: { 'Content-Type': a.type, 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'no-cache' } });
+  }
   // video and music: the design's Media folder and finished previews only
   if (u.host === 'media') { const f = u.searchParams.get('f') || ''; for (const root of [mediaFolder(), video.WORK(), path.join(os.tmpdir(), 'ro2-previews')]) if (path.resolve(f).startsWith(path.resolve(root) + path.sep)) return serveFile(f, root, { range: req.headers.get('range'), cors: true }); return new Response('Forbidden', { status: 403 }); }
   return new Response('Not found', { status: 404 });
@@ -337,8 +342,14 @@ function registerIpc() {
 
   // ── HTML layers
   handle('html:register', (spec) => html.register(spec));
-  handle('html:render', async (spec, opts) => { const r = await html.render(spec, opts || {}); return { dataUrl: 'data:image/png;base64,' + r.png.toString('base64'), w: r.w, h: r.h, meta: r.meta, logs: r.logs, key: r.key }; });
+  handle('html:render', async (spec, opts) => { const r = await html.render(spec, opts || {}); return { dataUrl: 'data:image/png;base64,' + r.png.toString('base64'), w: r.w, h: r.h, meta: r.meta, logs: r.logs, key: r.key, elements: r.elements }; });
   handle('html:inspect', (spec) => html.inspect(spec));
+  handle('html:asset', (id, dataUrl) => {
+    const m = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(String(dataUrl || '')); if (!m || !/^a[\w-]+$/.test(id)) return false;
+    sharedAssets.set(id, { type: m[1], buf: m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3])) });
+    if (sharedAssets.size > 300) sharedAssets.delete(sharedAssets.keys().next().value);
+    return true;
+  });
   handle('html:layers', (spec, opts) => html.toLayers(spec, opts || {}));
 
   // ── video: export, previews, clips and music
@@ -380,7 +391,7 @@ function registerIpc() {
   handle('ai:set', (patch) => { const a = settings.ai || {}; if (patch.key != null && patch.provider) { a.keys = a.keys || {}; a.keys[patch.provider] = patch.key ? encrypt(patch.key) : undefined; } for (const k of ['provider', 'model', 'base', 'route']) if (patch[k] !== undefined) a[k] = patch[k]; settings.ai = a; saveSettings(); return aiSettingsPublic(); });
   handle('ai:models', async (provider) => { const p = llm.PROVIDERS.find((x) => x.id === provider); const a = settings.ai || {}; return llm.listModels({ ...p, base: (provider === 'custom' && a.base) || p.base }, keyOf(provider)); });
   const turns = new Map(); const histories = new Map();
-  handle('ai:ask', async (turnId, { prompt, route, reset }) => {
+  handle('ai:ask', async (turnId, { prompt, route, reset, images }) => {
     const ac = new AbortController(); turns.set(turnId, ac);
     const ev = (e) => send('ai:event', { turnId, ...e });
     try {
@@ -394,8 +405,9 @@ function registerIpc() {
       }
       const provider = llm.PROVIDERS.find((x) => x.id === (a.provider || 'anthropic')); if (!provider) throw new Error('Choose an AI in Settings › AI.');
       const history = histories.get(provider.id) || []; histories.set(provider.id, history);
-      const res = await llm.runTurn({ provider: { ...provider, base: (provider.id === 'custom' && a.base) || provider.base }, key: keyOf(provider.id), model: a.model, system: INAPP_SYSTEM(), history, prompt, signal: ac.signal, onEvent: ev, handle: (name, args) => agentCall(name, args, provider.name.split(' · ').pop()) });
-      return { who: provider.name.split(' · ').pop(), text: res.text };
+      const who = provider.id === 'custom' || provider.noKey ? (a.model || 'The AI').split('/').pop() : provider.name.split(' · ').pop();
+      const res = await llm.runTurn({ provider: { ...provider, base: (provider.id === 'custom' && a.base) || provider.base }, key: keyOf(provider.id), model: a.model, system: INAPP_SYSTEM(), history, prompt, images: (images || []).slice(0, 2), signal: ac.signal, onEvent: ev, handle: (name, args) => agentCall(name, args, who) });
+      return { who, text: res.text };
     } finally { turns.delete(turnId); }
   });
   handle('ai:stop', (turnId) => { const t = turns.get(turnId); if (t) t.abort(); return true; });

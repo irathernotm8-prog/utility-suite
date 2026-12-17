@@ -1,10 +1,8 @@
-// Layers (top of the list = front of the page) and Templates.
+// Layers (top of the list = front of the page).
 import { h, ico, promptBox } from '../ui.js';
 import { app, ensureEditor } from '../app.js';
 import { register } from '../drawer.js';
 import { kindOf, fabric } from '../editor/fab.js';
-import { TEMPLATES, buildTemplate } from '../templates.js';
-import { thumbOfTemplate } from '../home.js';
 
 const KIND_ICON = { text: 'type', image: 'image', html: 'code-xml', video: 'clapperboard', line: 'minus', icon: 'smile', group: 'group', shape: 'shapes' };
 function label(o) { const k = kindOf(o); if (k === 'text') return (o.text || '').replace(/\s+/g, ' ').slice(0, 40) || 'Text'; return o.ro2Name || (k === 'image' ? 'Photo' : k === 'shape' ? 'Shape' : k[0].toUpperCase() + k.slice(1)); }
@@ -40,23 +38,4 @@ register('layers', {
   },
 });
 
-register('templates', {
-  label: 'Templates', icon: 'layout-template',
-  async render(root, _o, alive) {
-    const ed = ensureEditor();
-    root.append(h('div.p-title', 'Templates'));
-    root.append(h('p.small.muted', { style: { marginTop: '-6px' } }, 'Adds the template to a new page of this design, resized to fit. Every part stays editable.'));
-    const g = h('div.tiles.c2', { style: { gap: '10px' } }); root.append(g);
-    for (const t of TEMPLATES) {
-      const im = h('img', { style: { objectFit: 'contain' } });
-      const tile = h('button.tile', { title: t.name, style: { aspectRatio: '1' }, on: { click: async () => {
-        if (ed.userObjects().length) await ed.addPage(ed.page, false);
-        ed.setBackground(JSON.parse(JSON.stringify(t.bg)), { commit: false });
-        const objs = await buildTemplate(t, ed.W, ed.H); objs.forEach((o) => ed.add(o, { select: false, commit: false })); ed.commit();
-      } } }, im, h('div.cap', t.name));
-      g.append(tile);
-      thumbOfTemplate(t).then((u) => { if (alive()) im.src = u; });
-    }
-  },
-});
 export { fabric };

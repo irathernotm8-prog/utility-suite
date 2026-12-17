@@ -31,17 +31,17 @@ module.exports = async function drive({ win, app }) {
   try {
     await sleep(2500);
     await shot('home');
-    check('home shows templates and sizes', await js(`return document.querySelectorAll('.tcard').length === 8 && document.querySelectorAll('.preset').length === 8`));
+    check('home shows sizes and no templates', await js(`return document.querySelectorAll('.tcard').length === 0 && document.querySelectorAll('.preset').length === 8`));
 
     // ── new design from a size ──
     await clickSel('.preset');
     await sleep(900);
     check('Instagram post opens the editor at 1080×1080', await js(`return ${E}.W === 1080 && ${E}.H === 1080 && !document.getElementById('editor').classList.contains('hidden')`));
-    await shot('editor-empty-templates');
+    check('no Templates tab; Elements opens first', await js(`return !document.querySelector('.rail-btn[data-id="templates"]') && document.querySelector('.rail-btn.on')?.dataset.id === 'elements'`)); await shot('editor-empty');
 
     // ── elements panel: add a shape by clicking a tile, then by dragging ──
-    await clickSel('.rail-btn[data-id="elements"]'); await sleep(300);
-    await shot('panel-elements');
+    if (!(await js(`return document.querySelector('.rail-btn[data-id="elements"]').classList.contains('on')`))) await clickSel('.rail-btn[data-id="elements"]'); // it opens first now
+    await sleep(300); await shot('panel-elements');
     await clickSel('#drawerInner .tile[title="Star"]'); await sleep(200);
     check('clicking a shape adds it to the page', await js(`return ${E}.userObjects().length === 1 && ${E}.active()?.ro2Shape === 'star'`));
     await shot('shape-selected');
@@ -268,8 +268,6 @@ module.exports = async function drive({ win, app }) {
     let okc = false; for (let i = 0; i < 60 && !okc; i++) { await sleep(400); okc = await js(`return !document.querySelector('.busy') && (await window.ro2.designs.list()).length > ${nd0}`); }
     const nd1 = await js(`return (await window.ro2.designs.list()).length`);
     check('resize makes several copies at once', nd1 - nd0 >= 2, `${goLabel}: ${nd0} → ${nd1}`);
-    // ── templates panel ──
-    await clickSel('.rail-btn[data-id="templates"]'); await sleep(1200); await shot('panel-templates');
 
     // ── AI studio ──
     if (hasModels.length) {

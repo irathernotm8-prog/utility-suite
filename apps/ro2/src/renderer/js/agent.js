@@ -11,7 +11,10 @@ import { SIZE_CATS } from './sizes.js';
 import { bundledFonts, ensureFont, ensureFontsFor } from './fonts.js';
 import { iconData, h } from './ui.js';
 import { activeKit } from './panels/brand.js';
-import { makeHtml, updateHtml } from './html-layer.js';
+import { makeHtml, updateHtml, htmlApi, editCount } from './html-layer.js';
+import { insideActive, exitInside, insideContext } from './html-inside.js';
+import { beforeAiChange, aiWorking } from './ai-changes.js';
+import { describeEdit, stripBlock } from './html-edits.js';
 import { htmlToLayers } from './html-to-layers.js';
 import { addVideoLayer } from './video-layer.js';
 import { setPageTiming, setMusic, renderTimeline } from './timeline.js';
@@ -40,7 +43,7 @@ const LABEL = {
   arrange_layer: 'is reordering layers', color_grade: 'is colour grading', set_timeline: 'is setting the timeline', screenshot: 'is looking at the design', preview_animation: 'is watching the animation',
   export: 'is exporting', undo: 'is undoing',
 };
-const READONLY = new Set(['__info', 'get_state', 'list_designs', 'list_sizes', 'read_html', 'list_layers', 'brand_kit', 'screenshot', 'preview_animation']);
+const READONLY = new Set(['__info', 'get_state', 'list_designs', 'list_sizes', 'read_html', 'list_layers', 'brand_kit', 'screenshot', 'preview_animation', 'list_pictures', 'export']);
 
 // ───── helpers ─────
 const ed = () => { const e = app.editor; if (!e || app.view !== 'editor') throw new Oops('No design is open in RO2. Use new_design or open_design first.'); return e; };
@@ -75,7 +78,7 @@ function describe(o) {
   if (o.angle) d.angle = r1(o.angle); if (o.opacity != null && o.opacity < 1) d.opacity = +o.opacity.toFixed(2);
   if (o.visible === false) d.visible = false; if (o.ro2Locked) d.locked = true;
   if (k === 'text') Object.assign(d, { text: o.text.length > 300 ? o.text.slice(0, 300) + '…' : o.text, font: o.fontFamily, size: r1(o.fontSize * (o.scaleY || 1)), weight: o.fontWeight, color: typeof o.fill === 'string' ? o.fill : 'gradient', align: o.textAlign });
-  else if (k === 'html') Object.assign(d, { html_size: `${o.ro2Html.w}×${o.ro2Html.h}`, animated: !!o.ro2Html.animated, duration: o.ro2Html.animated ? o.ro2Html.duration : undefined, code_length: o.ro2Html.html.length });
+  else if (k === 'html') Object.assign(d, { html_size: `${o.ro2Html.w}×${o.ro2Html.h}`, hand_edits: editCount(o.ro2Html.edits) || undefined, animated: !!o.ro2Html.animated, duration: o.ro2Html.animated ? o.ro2Html.duration : undefined, code_length: o.ro2Html.html.length });
   else if (k === 'video') Object.assign(d, { file: o.ro2Video.path, start: o.ro2Video.in, end: o.ro2Video.out, muted: !!o.ro2Video.muted });
   else if (k === 'shape') { d.shape = o.ro2Shape || o.type; d.fill = o.ro2Fill ? 'gradient' : o.fill; if (o.strokeWidth) { d.stroke = o.stroke; d.stroke_width = o.strokeWidth; } if (o.rx) d.radius = r1(o.rx * (o.scaleX || 1)); }
   else if (k === 'icon') d.icon = o.ro2Icon;
@@ -93,7 +96,7 @@ async function frameCanvas(e, i, t, scale) {
       if (j.visible === false) continue;
       if (j.ro2Html && j.ro2Html.animated) {
         const need2 = Math.max(1, (j.width * Math.abs(j.scaleX || 1) * scale) / j.ro2Html.w);
-        const r = await window.ro2.html.render({ html: j.ro2Html.html, w: j.ro2Html.w, h: j.ro2Html.h }, { scale: Math.min(3, need2), t: Math.min(t, j.ro2Html.duration) * 1000 });
+        const r = await htmlApi.render({ html: j.ro2Html.html, w: j.ro2Html.w, h: j.ro2Html.h }, { scale: Math.min(3, need2), t: Math.min(t, j.ro2Html.duration) * 1000 });
         const sw = j.width * (j.scaleX || 1), sh = j.height * (j.scaleY || 1);
         Object.assign(j, { src: r.dataUrl, width: r.w, height: r.h, scaleX: sw / r.w, scaleY: sh / r.h, cropX: 0, cropY: 0 });
       } else if (j.ro2Video) {
@@ -128,6 +131,25 @@ function readSize(a) {
 const SHAPE_ALIAS = { rect: 'square', rectangle: 'square', box: 'square', 'rounded-rect': 'rounded', roundrect: 'rounded', ellipse: 'circle', oval: 'circle' };
 const fontOk = (f) => bundledFonts().find((b) => b.family.toLowerCase() === String(f).toLowerCase());
 
+// what the user has selected (or is pointing at inside an HTML layer), for the AI
+export function selectionInfo() {
+  const e = app.editor; if (!e || !e.doc) return null;
+  const inside = insideContext();
+  if (inside) return { inside_html_layer: inside.layer, element: inside.element, page: e.page + 1, note: inside.element ? 'The user is editing inside this HTML layer and has this part selected.' : 'The user is editing inside this HTML layer.' };
+  const sel = e.selected(); if (!sel.length) return null;
+  return { page: e.page + 1, layers: sel.map((o) => describe(o)) };
+}
+// the pictures in this design the user brought in (not HTML snapshots or grade originals)
+function designPictures(e) {
+  const skip = new Set(); const names = new Map();
+  const walk = (j) => { if (j.ro2Html && j.assetId) skip.add(j.assetId); if (j.ro2GradeSrc) skip.add(j.ro2GradeSrc); if (j.assetId && !j.ro2Html && !names.has(j.assetId)) names.set(j.assetId, j.ro2Name || (j.ro2Credit && j.ro2Credit.title) || 'Picture'); (j.objects || []).forEach(walk); };
+  e.syncPage(); e.doc.pages.forEach((p) => (p.objects || []).forEach(walk));
+  const seen = new Set(); const out = [];
+  for (const [id, url] of e.assets) { if (skip.has(id) || seen.has(url) || !/^data:image\//.test(url)) continue; seen.add(url); out.push({ id, url, name: names.get(id) || 'Upload' }); }
+  return out;
+}
+const imgSize = (url) => loadImage(url).then((im) => ({ w: im.naturalWidth, h: im.naturalHeight })).catch(() => ({ w: 0, h: 0 }));
+
 // ───── the tools ─────
 const T = {
   async __info() { const k = activeKit(); return { fonts: bundledFonts().map((f) => f.family), shapes: SHAPES.map((s) => s.id), brand: k ? brandOf(k) : null }; },
@@ -141,7 +163,7 @@ const T = {
         name: e.doc.name, file: app.file || '(not saved yet)', width: e.W, height: e.H, current_page: e.page + 1,
         pages: e.doc.pages.map((p, i) => ({ page: i + 1, layers: pageObjs(e, i).length, duration: pageDuration(e, i), transition_in: i ? transitionOf(e, i).type : undefined, moves: isMovingPage(e, i) || undefined })),
         layers_on_current_page: e.userObjects().map((o) => describe(o)),
-        selected: e.selected().map((o) => o.id),
+        selected: selectionInfo(),
         video: designMoves(e) ? { total_seconds: r1(totalDuration(e)), fps: (e.doc.timeline || {}).fps || 30, music: (e.doc.timeline || {}).music ? (e.doc.timeline.music.name || e.doc.timeline.music.path) : null } : undefined,
       };
     }
@@ -199,15 +221,26 @@ const T = {
   },
   async update_html(a) {
     const { e, o } = findLayer(a.id); if (!o.ro2Html) throw new Oops(`${a.id} is not an HTML layer.`);
-    let code = o.ro2Html.html;
+    let code = o.ro2Html.html; const re = a.reset_edits; const reset = re === true || re === 'all' ? true : Array.isArray(re) ? re : typeof re === 'string' && re.trim() ? re.split(/[\s,]+/).filter(Boolean) : null;
     if (a.html) code = a.html;
-    else if (a.find != null) { const n = code.split(a.find).length - 1; if (!n) throw new Oops('The find text is not in the code. Use read_html to see it exactly.'); code = code.split(a.find).join(a.replace ?? ''); }
-    else if (!(a.duration > 0)) throw new Oops('Give html, or find and replace, or duration.');
-    const r = await updateHtml(e, o, { html: code, ...(a.duration > 0 ? { duration: a.duration } : {}) });
+    else if (a.find != null) { const n = code.split(a.find).length - 1; if (!n) throw new Oops('The find text is not in the code. Use read_html to see it exactly (the user’s hand edits add data-ro2="…" attributes to some tags).'); code = code.split(a.find).join(a.replace ?? ''); }
+    else if (!(a.duration > 0) && !reset) throw new Oops('Give html, or find and replace, or duration, or reset_edits.');
+    const r = await updateHtml(e, o, { html: code, ...(a.duration > 0 ? { duration: a.duration } : {}), ...(reset ? { resetEdits: reset } : {}) });
     e.commit(); e.emit('modified', [o]); autosave();
-    return look(e, a, `Updated ${o.id}. ${r.animated ? `Animates for ${r.duration} s.` : 'Still.'}${r.logs && r.logs.length ? ' Console: ' + r.logs.join(' | ') : ''}`);
+    const kept = editCount(o.ro2Html.edits); const lost = r.carried ? r.carried.lost : [];
+    const note = [`Updated ${o.id}. ${r.animated ? `Animates for ${r.duration} s.` : 'Still.'}`,
+      kept ? `The user's ${kept} hand edit${kept > 1 ? 's were' : ' was'} kept on top of your code.` : '',
+      lost.length ? `${lost.length} hand edit${lost.length > 1 ? 's' : ''} no longer match anything (${lost.map((id) => describeEdit(id, o.ro2Html.edits[id])).join(', ')}); keep data-ro2 attributes on elements you keep.` : '',
+      reset ? 'Reset the hand edits you named.' : '',
+      r.logs && r.logs.length ? 'Console: ' + r.logs.join(' | ') : ''].filter(Boolean).join(' ');
+    return look(e, a, note);
   },
-  async read_html(a) { const { o } = findLayer(a.id); if (!o.ro2Html) throw new Oops(`${a.id} is not an HTML layer.`); return ok(text(`${o.ro2Html.w}×${o.ro2Html.h} px · ${o.ro2Html.animated ? `animated, ${o.ro2Html.duration} s` : 'still'}\n\n` + o.ro2Html.html)); },
+  async read_html(a) {
+    const { o } = findLayer(a.id); if (!o.ro2Html) throw new Oops(`${a.id} is not an HTML layer.`); const hl = o.ro2Html;
+    const ed = Object.entries(hl.edits || {}); const n = editCount(hl.edits);
+    const head = `${hl.w}×${hl.h} px · ${hl.animated ? `animated, ${hl.duration} s` : 'still'}` + (ed.length ? `\nHand edits by the user (${n}${ed.length > n ? `, ${ed.length - n} lost` : ''}): ${ed.map(([id, x]) => describeEdit(id, x) + (x.lost ? ' (lost)' : '')).join('; ')}. They are the data-ro2 attributes and the <style id="ro2-edits"> block; RO2 keeps them when you change the code.` : '');
+    return ok(text(head + '\n\n' + hl.html));
+  },
   async html_to_layers(a) {
     const { e, o } = findLayer(a.id); if (!o.ro2Html) throw new Oops(`${a.id} is not an HTML layer.`);
     const r = await htmlToLayers(e, o, { remove: !!a.remove, t: a.t });
@@ -241,7 +274,9 @@ const T = {
   },
   async add_image(a) {
     const e = await onPage(a.page); let dataUrl, svg = null, name = a.name, credit;
-    if (a.url) { if (!/^https:\/\//.test(a.url)) throw new Oops('Image addresses must start with https://'); dataUrl = await window.ro2.library.fetch(a.url); }
+    if (a.asset) { dataUrl = e.assetUrl(a.asset); if (!dataUrl) throw new Oops(`No picture ${a.asset} in this design. Use list_pictures.`); }
+    else if (a.logo) { const k = activeKit(); const l = k && ((k.logos || []).find((x) => x.name.toLowerCase() === String(a.logo).toLowerCase() || x.id === a.logo || x.file === a.logo) || (a.logo === true || a.logo === 'main' ? (k.logos || [])[0] : null)); if (!l) throw new Oops('The brand kit has no logos.'); const r = await window.ro2.brand.logo(k.id, l.id).catch(() => null); if (!r) throw new Oops('RO2 could not read that logo.'); dataUrl = r.dataUrl; svg = r.svg; name = name || l.name; }
+    else if (a.url) { if (!/^https:\/\//.test(a.url)) throw new Oops('Image addresses must start with https://'); dataUrl = await window.ro2.library.fetch(a.url); }
     else if (a.path) { const r = await window.ro2.files.readImage(a.path); dataUrl = r.dataUrl; svg = r.svg; name = name || r.name; }
     else if (a.search) {
       const r = await window.ro2.library.search({ q: a.search, page: 1, kind: 'photo' }); const p = (r.results || []).find((x) => !(a.width && a.height) || !x.w || (x.w >= x.h) === (a.width >= a.height)) || (r.results || [])[0];
@@ -310,6 +345,23 @@ const T = {
     return ok(text(`Moved ${a.id} ${a.to}. Order now (bottom → top): ${e.userObjects().map((x) => x.id).join(', ')}`));
   },
 
+  async list_pictures(a) {
+    const e = ed(); const pics = designPictures(e); const k = activeKit(); const logos = k ? (k.logos || []) : [];
+    const list = []; for (const p of pics) { const s = await imgSize(p.url); list.push({ asset: p.id, name: p.name, size: `${s.w}×${s.h}`, html_src: `ro2://asset/${p.id}` }); }
+    const out = { pictures_in_this_design: list, brand_logos: logos.map((l) => ({ logo: l.name, html_src: `ro2://brand/${k.id}/${l.file}` })),
+      how: 'add_image {asset} or {logo} puts one on the page; inside HTML use the html_src as an <img src> or CSS url(). Pictures the user drops into RO2 appear here.' };
+    if (a.preview === false || !(list.length + logos.length)) return ok(text(out));
+    // a contact sheet so you can see them
+    const all = [...pics.map((p, i) => ({ url: p.url, label: `${i + 1}. ${p.id}` })), ...await Promise.all(logos.map(async (l) => { const r = await window.ro2.brand.logo(k.id, l.id).catch(() => null); return r && { url: r.dataUrl, label: 'logo: ' + l.name }; }))].filter(Boolean).slice(0, 24);
+    const cols = Math.min(4, all.length), rows = Math.ceil(all.length / cols), cell = 220, lab = 20;
+    const c = document.createElement('canvas'); c.width = cols * cell; c.height = rows * (cell + lab); const x = c.getContext('2d'); x.fillStyle = '#2a2f35'; x.fillRect(0, 0, c.width, c.height); x.font = '600 13px Inter, sans-serif';
+    for (const [i, it] of all.entries()) {
+      const im = await loadImage(it.url).catch(() => null); const cx = (i % cols) * cell, cy = Math.floor(i / cols) * (cell + lab);
+      x.fillStyle = '#e8ecef'; x.fillText(it.label, cx + 6, cy + 14);
+      if (im) { const k2 = Math.min((cell - 12) / im.naturalWidth, (cell - 12) / im.naturalHeight); const w = im.naturalWidth * k2, hh = im.naturalHeight * k2; x.drawImage(im, cx + (cell - w) / 2, cy + lab + (cell - hh) / 2, w, hh); }
+    }
+    return ok(text(out), img(jpeg(c, 0.8)));
+  },
   async brand_kit() { const k = activeKit(); if (!k) return ok(text('No brand kit yet. The user can make one in the Brand tab.')); return ok(text(brandOf(k))); },
   async color_grade(a) {
     const { e, o } = findLayer(a.id); if (kindOf(o) !== 'image') throw new Oops('color_grade works on a photo layer (kind image). For the whole page, pass a photo id and whole_page:true.');
@@ -380,7 +432,7 @@ const T = {
   async undo(a) { const e = ed(); const n = Math.max(1, Math.min(20, a.steps || 1)); let k = 0; for (; k < n && e.canUndo(); k++) await e.undo(); autosave(); return look(e, { look: a.look ?? true }, k ? `Undid ${k} step(s) on page ${e.page + 1}.` : 'Nothing to undo on this page.'); },
 };
 function brandOf(k) {
-  return { name: k.name, colors: (k.colors || []).map((c) => c.hex || c), fonts: k.fonts || {}, logos: (k.logos || []).map((l) => ({ name: l.name, url: `ro2://brand/${l.file}` })) };
+  return { name: k.name, colors: (k.colors || []).map((c) => c.hex || c), fonts: k.fonts || {}, logos: (k.logos || []).map((l) => ({ name: l.name, url: `ro2://brand/${k.id}/${l.file}` })) };
 }
 
 // ───── wiring ─────
@@ -392,8 +444,9 @@ export function initAgent() {
       let result;
       try {
         const fn = T[name]; if (!fn) throw new Oops(`RO2 doesn't have a tool called ${name}.`);
-        if (!READONLY.has(name) && LABEL[name]) activity(client, LABEL[name]);
-        result = await fn(args || {}, client);
+        if (!READONLY.has(name) && !name.startsWith('__')) { if (LABEL[name]) activity(client, LABEL[name]); if (insideActive()) exitInside({ select: false }); if (!['new_design', 'open_design', 'go_to_page'].includes(name)) beforeAiChange(client); }
+        aiWorking(true);
+        try { result = await fn(args || {}, client); } finally { aiWorking(false); }
       } catch (e) { result = fail(e instanceof Oops ? e.message : `RO2 hit an error: ${String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`); if (!(e instanceof Oops)) console.warn('[agent]', name, e); }
       window.ro2.agent.reply(id, result);
     });

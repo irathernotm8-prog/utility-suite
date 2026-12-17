@@ -100,4 +100,29 @@ t('video engine (shared with RO3) loads and finds FFmpeg', () => {
   for (const m of T.matchAll(/\['([a-z]+)', '/g)) assert(m[1] === 'none' || tl.TRANSITIONS[m[1]], 'engine knows ' + m[1]);
   assert(Object.values(ff).length);
 });
-console.log(`\n${pass}/${pass + fail} passed`); process.exit(fail ? 1 : 0);
+(async () => {
+  const E = await import(path.join(R, 'js/html-edits.js'));
+  t('hand edits in HTML: ids, edits block, retyped text, rewrites keep them', () => {
+    const src = `<html data-duration="4"><style>h1{color:red} /* <p> in a comment */</style><body>
+<!-- <div class="nope"> -->
+<div class="card"><h1 class="title">Launch <span class="a">day</span></h1><p>Ships at 9am</p><img src="x.png"/></div>
+<script>const s = '<h2>not a tag</h2>';</script></body></html>`;
+    const tags = E.startTags(src); assert.deepEqual(tags.map((x) => x.tag), ['div', 'h1', 'span', 'p', 'img'], 'tags skip comments, scripts, styles');
+    const pk = E.pickable(src); assert((pk.match(/data-ro2s=/g) || []).length === 5 && pk.includes('<h1 data-ro2s="1" class="title">'));
+    let { src: s1, id } = E.ensureId(src, 1); assert.equal(id, 'e1'); assert(s1.includes('<h1 data-ro2="e1" class="title">'));
+    assert.equal(E.ensureId(s1, 1).id, 'e1', 'ensureId is stable');
+    assert.equal(E.innerOf(s1, 'e1'), 'Launch <span class="a">day</span>');
+    const s2 = E.setInner(s1, 'e1', 'Launch <b>week</b>'); assert(s2.includes('<h1 data-ro2="e1" class="title">Launch <b>week</b></h1>'));
+    const sig = E.signature(s2, 'e1'); assert.equal(sig.text, 'Launch week');
+    const edits = { e1: { dx: 12, dy: -4, w: 300, color: '#ff0000', hidden: false, sig } };
+    const s3 = E.withBlock(s2, edits); assert(/<style id="ro2-edits">[\s\S]*\[data-ro2="e1"\]\{translate:12px -4px!important;width:300px!important[\s\S]*<\/style>\n<\/body>/.test(s3));
+    assert.equal(E.withBlock(s3, edits).match(/ro2-edits/g).length, 1, 'block is replaced, not repeated');
+    // an AI rewrites the page without the ids: the edit finds its element again by its text
+    const rewrite = `<div class="hero"><h1>Launch week</h1><p>New copy</p></div>`;
+    const c = E.carryEdits(rewrite, edits); assert.deepEqual(c.lost, []); assert.deepEqual(c.reattached, ['e1']); assert(c.html.includes('<h1 data-ro2="e1">') && c.html.includes('translate:12px'));
+    const gone = E.carryEdits('<div><h2>Something else</h2></div>', edits); assert.deepEqual(gone.lost, ['e1']); assert(!gone.html.includes('ro2-edits'), 'lost edits are not applied'); assert(gone.edits.e1.lost);
+    assert.equal(E.editCount(gone.edits), 0);
+    const v = E.ensureId('<p>a</p><br><img src=a><p>b</p>', 2); assert(v.src.includes('<p data-ro2="e1">b</p>'), 'void tags are skipped right');
+  });
+  console.log(`\n${pass}/${pass + fail} passed`); process.exit(fail ? 1 : 0);
+})();

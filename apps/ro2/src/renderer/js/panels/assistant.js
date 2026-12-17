@@ -3,8 +3,12 @@
 import { register, refresh, currentPanel } from '../drawer.js';
 import { h, ico, btn, toast, toastErr, seg, esc } from '../ui.js';
 import { app } from '../app.js';
+import { beginTurn, hasAiChanges, undoAi } from '../ai-changes.js';
+import { selectionInfo } from '../agent.js';
+import { pageCanvas } from '../editor/render.js';
 
 const chat = []; // {role:'user'|'ai'|'tool'|'err'|'img', text, data}
+let useSel = true; let selKey = '';
 let turn = null; let lastTurn = null; let status = null; let showSettings = false; let fresh = true; let logEl = null;
 const IDEAS = [
   'An Instagram post announcing our summer sale, bold and bright',
@@ -37,7 +41,8 @@ function draw() {
   if (!logEl || !logEl.isConnected) return;
   logEl.innerHTML = '';
   for (const m of chat) {
-    if (m.role === 'user') logEl.append(h('div.as-msg.me', m.text));
+    if (m.role === 'user') logEl.append(h('div.as-msg.me', m.about ? h('div.as-about', { html: ico('mouse-pointer-2') + `<span>${esc(m.about)}</span>` }) : null, m.text));
+    else if (m.role === 'undo') { if (m === chat[chat.length - 1] && hasAiChanges()) logEl.append(h('button.as-undo', { html: ico('undo-2') + '<span>Undo this turn</span>', title: 'Go back to the design as it was before this answer', on: { click: async () => { await undoAi(); chat.pop(); draw(); } } })); }
     else if (m.role === 'ai') logEl.append(h('div.as-msg.ai', { html: md(m.text) }));
     else if (m.role === 'tool') logEl.append(h('div.as-tool', { html: ico('wand-sparkles') + `<span>${esc(m.text)}${m.n > 1 ? ` ×${m.n}` : ''}</span>` }));
     else if (m.role === 'err') logEl.append(h('div.as-tool.err', { html: ico('triangle-alert') + `<span>${esc(m.text.slice(0, 240))}</span>` }));
@@ -50,13 +55,30 @@ function md(t) { // a little markdown: bold, code, lists, paragraphs
   return esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map((p) => (/^\s*[-*] /m.test(p) ? '<ul>' + p.split('\n').map((l) => `<li>${l.replace(/^\s*[-*] /, '')}</li>`).join('') + '</ul>' : `<p>${p.replace(/\n/g, '<br>')}</p>`)).join('');
 }
 
+// what the user is pointing at: a short note for the AI, and a picture of the page with it outlined
+function selNote(sel) {
+  if (!sel) return '';
+  if (sel.inside_html_layer) return sel.element ? `[RO2: the user is editing inside HTML layer ${sel.inside_html_layer} on page ${sel.page} and has this part selected: ${JSON.stringify(sel.element)}. “This” / “it” means that part.]` : '';
+  return `[RO2: the user has selected on page ${sel.page}: ${JSON.stringify(sel.layers.map((l) => ({ id: l.id, kind: l.kind, name: l.name, text: l.text, x: l.x, y: l.y, width: l.width, height: l.height })))}. “This” / “it” means that.]`;
+}
+const selLabel = (sel) => { if (!sel) return ''; if (sel.inside_html_layer) return sel.element ? (sel.element.text ? '“' + sel.element.text.slice(0, 28) + '”' : sel.element.tag) + ' (inside HTML)' : ''; const l = sel.layers; return l.length > 1 ? `${l.length} layers` : (l[0].text ? '“' + l[0].text.slice(0, 28) + '”' : l[0].name); };
+async function pointedShot(sel) {
+  const e = app.editor; if (!e || !sel) return null;
+  const k = Math.min(1, 900 / Math.max(e.W, e.H)); const c = await pageCanvas(e, e.page, { scale: k, background: '#ffffff' });
+  const x = c.getContext('2d'); x.strokeStyle = '#ff2d8a'; x.lineWidth = 4; x.setLineDash([10, 6]);
+  const boxes = sel.inside_html_layer ? (() => { const o = e.userObjects().find((j) => j.id === sel.inside_html_layer); const el = sel.element; if (!o || !el) return []; const s2 = o.getScaledWidth() / o.ro2Html.w; const c0 = o.getCenterPoint(); const left = c0.x - o.getScaledWidth() / 2, top = c0.y - o.getScaledHeight() / 2; return [{ x: left + el.box.x * s2, y: top + el.box.y * s2, width: el.box.width * s2, height: el.box.height * s2 }]; })() : sel.layers;
+  for (const b of boxes) x.strokeRect(b.x * k - 4, b.y * k - 4, b.width * k + 8, b.height * k + 8);
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
 async function send(prompt) {
   prompt = prompt.trim(); if (!prompt || turn) return;
-  chat.push({ role: 'user', text: prompt });
+  const sel = useSel ? selectionInfo() : null; const note = selNote(sel);
+  chat.push({ role: 'user', text: prompt, about: note ? selLabel(sel) : '' });
   turn = { id: 't' + Date.now().toString(36), thinking: true }; lastTurn = turn.id; const reset = fresh; fresh = false;
-  draw(); syncBtns();
+  beginTurn(); draw(); syncBtns();
   try {
-    const r = await window.ro2.ai.ask(turn.id, { prompt, reset });
+    const images = note ? [await pointedShot(sel).catch(() => null)].filter(Boolean) : [];
+    const r = await window.ro2.ai.ask(turn.id, { prompt: note ? `${note}\n\n${prompt}` : prompt, reset, images });
     await new Promise((ok) => setTimeout(ok, 250)); // let the last events arrive
     const said = chat.slice(chat.map((m) => m.role).lastIndexOf('user')).filter((m) => m.role === 'ai').map((m) => m.text.trim());
     if (r && r.text && r.text.trim() && !said.includes(r.text.trim()) && !said.join('\n').endsWith(r.text.trim())) push({ role: 'ai', text: r.text });
@@ -64,7 +86,7 @@ async function send(prompt) {
     const msg = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
     if (!/abort/i.test(msg)) push({ role: 'err', text: msg });
     if (/API key|Choose an AI|model/i.test(msg)) { showSettings = true; refresh(['assistant']); }
-  } finally { turn = null; draw(); syncBtns(); }
+  } finally { turn = null; if (hasAiChanges()) chat.push({ role: 'undo' }); draw(); syncBtns(); }
 }
 function syncBtns() { const s = document.querySelector('.as-send'); const st = document.querySelector('.as-stop'); if (s) s.classList.toggle('hidden', !!turn); if (st) st.classList.toggle('hidden', !turn); }
 
@@ -135,7 +157,13 @@ register('assistant', {
     const ta = h('textarea.input.as-input', { rows: 3, placeholder: app.editor ? 'Describe what to make or change…' : 'Describe a design to make…', on: { keydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const v = ta.value; ta.value = ''; send(v); } } } });
     const go = h('button.btn.primary.sm.as-send' + (turn ? '.hidden' : ''), { html: ico('arrow-up') + '<span>Send</span>', on: { click: () => { const v = ta.value; ta.value = ''; send(v); } } });
     const stop = h('button.btn.sm.as-stop' + (turn ? '' : '.hidden'), { html: ico('square') + '<span>Stop</span>', on: { click: () => turn && window.ro2.ai.stop(turn.id) } });
-    root.append(h('div.as-compose', ta, h('div.as-compose-row', h('span.tiny.dim', 'Enter to send · Shift+Enter for a new line'), stop, go)));
+    const selChip = h('div.as-sel');
+    const syncSel = () => { if (!selChip.isConnected) return clearInterval(selT); const sel = selectionInfo(); const l = selLabel(sel); const key = l + useSel; if (key === selKey && selChip.childNodes.length) return; selKey = key; selChip.innerHTML = '';
+      if (!l) { selChip.classList.add('hidden'); return; } selChip.classList.remove('hidden');
+      selChip.append(h('span', { html: ico('mouse-pointer-2') }), h('span.t', useSel ? `About: ${l}` : `Not using your selection (${l})`), h('button.btn.ghost.icon.sm', { title: useSel ? 'Don’t tell the AI what’s selected' : 'Tell the AI what’s selected', html: ico(useSel ? 'x' : 'plus'), on: { click: () => { useSel = !useSel; selKey = ''; syncSel(); } } })); };
+    let selT = 0;
+    root.append(h('div.as-compose', selChip, ta, h('div.as-compose-row', h('span.tiny.dim', 'Enter to send · Shift+Enter for a new line'), stop, go)));
+    selKey = ''; syncSel(); selT = setInterval(syncSel, 600);
     if (!showSettings) root.append(h('div.sec', { style: { marginTop: '14px' } }, h('h4', 'Use RO2 from Claude or Codex')), connectBox(st));
   },
 });

@@ -135,15 +135,29 @@ async function shot(f) {
   return img;
 }
 
-// One picture of the page at time t (ms). → { png: Buffer, meta, logs }
-function render(spec, { scale = 1, t = 0 } = {}) {
+// Where each pickable element is (the copy made by html-edits.js → pickable): boxes in CSS px, kind, styles
+const ELEMENTS_JS = `(()=>{const out=[];
+for(const e of document.querySelectorAll('[data-ro2s]')){const sv=e.closest('svg');if(sv&&sv!==e)continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.display==='contents')continue;
+ const r=e.getBoundingClientRect();if(r.width<1||r.height<1)continue;const tag=e.tagName.toLowerCase();
+ const own=[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());const kids=[...e.children].some(c=>!/^(BR|SPAN|B|STRONG|I|EM|A|SMALL|SUP|SUB|MARK|U|S)$/.test(c.tagName));
+ const kind=/^(img|svg|video|canvas|picture|iframe)$/.test(tag)?'image':own&&!kids?'text':'box';
+ let p=e.parentElement;while(p&&!p.hasAttribute('data-ro2s'))p=p.parentElement;
+ const op=(()=>{let o=1;for(let n=e;n&&n.nodeType===1;n=n.parentElement)o*=+getComputedStyle(n).opacity;return o})();
+ out.push({n:+e.getAttribute('data-ro2s'),id:e.getAttribute('data-ro2')||null,tag,kind,x:r.left,y:r.top,w:r.width,h:r.height,parent:p?+p.getAttribute('data-ro2s'):null,
+  text:kind==='text'?e.innerText.replace(/\\s+/g,' ').trim().slice(0,120):'',hidden:cs.visibility==='hidden'||op<0.02,cls:typeof e.className==='string'?e.className.slice(0,60):'',
+  style:{color:cs.color,bg:cs.backgroundColor,bgImage:cs.backgroundImage!=='none',font:cs.fontFamily.split(',')[0].replace(/["']/g,'').trim(),size:parseFloat(cs.fontSize),weight:+cs.fontWeight||400,italic:cs.fontStyle==='italic',align:cs.textAlign==='start'?'left':cs.textAlign==='end'?'right':cs.textAlign,lineHeight:cs.lineHeight==='normal'?1.2:parseFloat(cs.lineHeight)/parseFloat(cs.fontSize),spacing:cs.letterSpacing==='normal'?0:parseFloat(cs.letterSpacing)||0,opacity:+cs.opacity,radius:parseFloat(cs.borderTopLeftRadius)||0,transform:cs.textTransform}})}
+return out})()`;
+
+// One picture of the page at time t (ms). → { png: Buffer, meta, logs } (+ elements when asked)
+function render(spec, { scale = 1, t = 0, elements = false } = {}) {
   return serial(async () => {
     const f = await openFrame(spec, scale);
     try {
       await f.bw.webContents.executeJavaScript(`window.__ro2.seek(${+t || 0})`);
       const meta = await f.bw.webContents.executeJavaScript('window.__ro2.meta()');
+      const els = elements ? await f.bw.webContents.executeJavaScript(ELEMENTS_JS) : undefined;
       const img = await shot(f);
-      return { png: img.toPNG(), w: f.W, h: f.H, meta, logs: f.logs.slice(0, 8), key: f.key };
+      return { png: img.toPNG(), w: f.W, h: f.H, meta, logs: f.logs.slice(0, 8), key: f.key, elements: els };
     } finally { try { f.bw.destroy(); } catch {} }
   });
 }
@@ -194,8 +208,10 @@ for(const e of all){if(!vis(e))continue;const tag=e.tagName;if(e.closest('svg')&
  if(/^(CANVAS|VIDEO|IFRAME|SCRIPT|STYLE|BR)$/.test(tag))continue;
  const bg=cs.backgroundColor;const hasImg=cs.backgroundImage&&cs.backgroundImage!=='none';const solid=bg&&!/rgba\\(0, 0, 0, 0\\)|transparent/.test(bg);
  const bw=parseFloat(cs.borderTopWidth)||0;const sameBorder=['Right','Bottom','Left'].every(s=>cs['border'+s+'Width']===cs.borderTopWidth&&cs['border'+s+'Color']===cs.borderTopColor)&&cs.borderTopStyle==='solid';
- const shadow=cs.boxShadow&&cs.boxShadow!=='none';const simple=!hasImg&&!shadow&&(!bw||sameBorder)&&cs.backdropFilter==='none'&&cs.filter==='none';
- if((solid||(bw&&sameBorder))&&simple&&!(e===document.body)){out.boxes.push({...r,fill:solid?bg:'transparent',radius:parseFloat(cs.borderTopLeftRadius)||0,stroke:bw?cs.borderTopColor:null,strokeWidth:bw,opacity:op(e),angle,z:z++,el:all.indexOf(e)})}
+ const shadow=cs.boxShadow&&cs.boxShadow!=='none';const sh=shadow?cs.boxShadow.split(/,(?![^(]*\\))/)[0]:'';const shOk=!shadow||(!/inset/.test(sh)&&!/,(?![^(]*\\))/.test(cs.boxShadow));
+ const gr=hasImg&&/^(linear|radial)-gradient\\(/.test(cs.backgroundImage)&&!/,(?![^(]*\\))\\s*(url|linear|radial|conic|repeating)/.test(cs.backgroundImage)?cs.backgroundImage:null;
+ const simple=(!hasImg||gr)&&shOk&&(!bw||sameBorder)&&cs.backdropFilter==='none'&&cs.filter==='none';
+ if((solid||gr||(bw&&sameBorder))&&simple&&!(e===document.body)){out.boxes.push({...r,fill:solid?bg:'transparent',gradient:gr,shadow:shadow?sh:null,radius:parseFloat(cs.borderTopLeftRadius)||0,stroke:bw?cs.borderTopColor:null,strokeWidth:bw,opacity:op(e),angle,z:z++,el:all.indexOf(e)})}
  // text: elements with their own text
  const own=[...e.childNodes].filter(n=>n.nodeType===3&&n.textContent.trim());
  if(own.length&&!e.closest('button svg')){const kids=[...e.children].filter(c=>!/^(BR|SPAN|B|STRONG|I|EM|A|SMALL|SUP|SUB|MARK|U|S)$/.test(c.tagName));if(kids.length)continue;
@@ -206,7 +222,7 @@ for(const e of all){if(!vis(e))continue;const tag=e.tagName;if(e.closest('svg')&
   out.texts.push({text:txt,x:rr.left,y:rr.top,w:rr.width,h:rr.height,lines,family:cs.fontFamily.split(',')[0].replace(/["']/g,'').trim(),weight:+cs.fontWeight||400,italic:cs.fontStyle==='italic',size:fs,color:grad?null:cs.color,align:cs.textAlign==='start'?'left':cs.textAlign==='end'?'right':cs.textAlign,spacing:ls,lineHeight:lh,shadow:cs.textShadow!=='none'?cs.textShadow:null,opacity:op(e),angle,z:z++,el:all.indexOf(e),decoration:cs.textDecorationLine,stroke:cs.webkitTextStrokeWidth&&parseFloat(cs.webkitTextStrokeWidth)>0?{w:parseFloat(cs.webkitTextStrokeWidth),c:cs.webkitTextStrokeColor}:null,grad})}}
 return out})()`;
 // hide what became layers, then capture the rest as the background
-const HIDE_JS = (ids) => `(()=>{const all=[...document.body.querySelectorAll('*')];const s=document.createElement('style');s.textContent='.__ro2t,.__ro2t *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;-webkit-text-stroke:0!important;text-decoration-color:transparent!important}.__ro2h{visibility:hidden!important}.__ro2b{background-color:transparent!important;border-color:transparent!important}';document.head.appendChild(s);
+const HIDE_JS = (ids) => `(()=>{const all=[...document.body.querySelectorAll('*')];const s=document.createElement('style');s.textContent='.__ro2t,.__ro2t *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;-webkit-text-stroke:0!important;text-decoration-color:transparent!important}.__ro2h{visibility:hidden!important}.__ro2b{background:transparent!important;border-color:transparent!important;box-shadow:none!important}';document.head.appendChild(s);
 const I=${JSON.stringify(ids)};I.t.forEach(i=>all[i]&&all[i].classList.add('__ro2t'));I.h.forEach(i=>all[i]&&all[i].classList.add('__ro2h'));I.b.forEach(i=>all[i]&&all[i].classList.add('__ro2b'));return true})()`;
 function toLayers(spec, { t = 0, scale = 1 } = {}) {
   return serial(async () => {

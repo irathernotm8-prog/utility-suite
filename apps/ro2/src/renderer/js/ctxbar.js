@@ -72,6 +72,7 @@ export async function fontPicker(anchor, current, onPick) {
 export function renderCtx() {
   const el = bar(); if (!el || !ed()) return; el.innerHTML = '';
   const E = ed();
+  if (app.inside) { import('./html-inside.js').then((m) => m.renderInsideBar(el)); return; }
   if (E.cropping) return renderCrop(el);
   const a = E.active(); const k = kindOf(a); const list = E.selected();
   if (!a) {
@@ -109,8 +110,10 @@ export function renderCtx() {
     el.append(sep(), cbtn('Effects', () => openPanel('effects'), { icon: 'wand-sparkles' }));
   } else if (k === 'html') {
     const o = a; const hl = o.ro2Html;
-    el.append(cbtn('Edit HTML', () => import('./modals/html-editor.js').then((m) => m.openHtmlEditor(o)), { icon: 'code-xml', cls: 'accent' }));
-    if (hl.animated) el.append(cbtn('Play', () => import('./timeline.js').then(async (T) => { const { previewVideo } = await import('./video-export.js'); const b = (await import('./ui.js')).busy('Making a preview…'); try { const r = await previewVideo(E, { pages: [E.page] }, (p, t) => b.set(p, t)); b.close(); T.playVideo(r.output, 'Preview'); } catch (e) { b.close(); (await import('./ui.js')).toastErr(e); } }), { icon: 'play', title: `Plays for ${hl.duration} s` }));
+    el.append(cbtn('Edit inside', () => import('./html-inside.js').then((m) => m.enterInside(E, o)), { icon: 'square-dashed-mouse-pointer', cls: 'accent', title: 'Move, resize, retype and restyle the parts of this HTML by hand (or double-click it)' }));
+    el.append(cbtn('Edit code', () => import('./modals/html-editor.js').then((m) => m.openHtmlEditor(o)), { icon: 'code-xml' }));
+    if (hl.animated) el.append(cbtn('Play here', () => import('./html-live.js').then((m) => m.playOnCanvas(E, o)), { icon: 'play', title: `Play it on the page (${hl.duration} s). Click anywhere to stop.` }));
+    if (hl.animated) el.append(cbtn('', () => import('./timeline.js').then(async (T) => { const { previewVideo } = await import('./video-export.js'); const b = (await import('./ui.js')).busy('Making a preview…'); try { const r = await previewVideo(E, { pages: [E.page] }, (p, t) => b.set(p, t)); b.close(); T.playVideo(r.output, 'Preview'); } catch (e) { b.close(); (await import('./ui.js')).toastErr(e); } }), { icon: 'clapperboard', title: 'Preview this page as video' }));
     el.append(cbtn('Make editable', () => import('./html-to-layers.js').then((m) => m.htmlToLayers(E, o)), { icon: 'layers', title: 'Turn the HTML into normal RO2 layers (text, shapes, pictures) you can edit by hand' }));
     el.append(sep(), cbtn('Effects', () => openPanel('effects'), { icon: 'wand-sparkles' }));
   } else if (k === 'video') {
@@ -244,4 +247,4 @@ export function contextMenu(at) {
     '-', { label: 'Copy as PNG', icon: 'image-down', key: MOD + '⇧C', run: () => import('./modals/export.js').then((m) => m.copyPng(true)) },
   ]);
 }
-export { refresh, currentPanel };
+export { refresh, currentPanel, cbtn, colorDot, sep };

@@ -4,7 +4,7 @@ The quick, easy design and photo editor in the Utility Package. RO3 is the heavy
 
 ## What it does
 
-- **Home**: start from a size (Instagram post, story, YouTube thumbnail, presentation, A4 flyer…, or any custom size in px, in, cm or mm at 300 DPI), from one of 8 templates, or from a photo. Quick actions go straight to Remove a background, Magic eraser, Magic grab, Make a photo editable or Magic expand. Recent designs with thumbnails; rename, duplicate, show in folder, move to Trash.
+- **Home**: start from a size (Instagram post, story, YouTube thumbnail, presentation, A4 flyer…, or any custom size in px, in, cm or mm at 300 DPI), or from a photo. Quick actions go straight to Remove a background, Magic eraser, Magic grab, Make a photo editable or Magic expand. Recent designs with thumbnails; rename, duplicate, show in folder, move to Trash.
 - **Themes**: dark, light, or follow the system (sun/moon button in the title bar, or Settings).
 - **Editor** (Canva-style): a page on a dark (or light) workspace, zoom and pan (pinch / ⌘-scroll / space-drag), snapping guides to the page and other objects, live size and angle while transforming, multiple pages, undo/redo per page, autosave.
   - **Elements**: 48 shapes (basic, stars & badges, arrows, callouts, organic), lines and arrows with caps and dash styles, 24 photo frames (drop a photo on a frame to fill it), 2,100+ Lucide icons with search, emoji, QR codes (editable: change the link, recolour).
@@ -15,8 +15,8 @@ The quick, easy design and photo editor in the Utility Package. RO3 is the heavy
   - **Arrange**: layers panel (reorder by drag, hide, lock, rename), align and distribute, group/ungroup, exact position, size and rotation.
   - **Brand**: brand kits with logos (PNG, SVG, JPG, WebP, GIF; drag onto the page), brand colours (also first in every colour picker; "From logo" picks them for you), heading / subheading / body fonts, and "Apply brand to this page" to restyle a design in one click.
   - **Background**: colours, gradients (linear/radial, editable stops), see-through, or a photo.
-- **AI design**: ask Claude, ChatGPT, Gemini (and others, or a model on the computer with Ollama / LM Studio) to make or change a design in the AI design tab, with your own API key or through Claude Code / Codex. Or connect RO2 to **Claude Desktop, Claude Code or Codex** in one click and ask from there. The AI builds each page as an HTML layer at the design's exact size, looks at its work with screenshots and fixes it; it can also add text, shapes, photos, icons and video, grade colours, set up the timeline and export.
-- **HTML layers**: paste or write HTML/CSS/JS (Elements › Code & motion, or double-click to edit, with a live preview). It becomes a layer; animations play in videos and GIFs; "Make editable" turns it into normal text boxes, shapes and pictures.
+- **AI design**: ask Claude, ChatGPT, Gemini (and others, or a model on the computer with Ollama / LM Studio) to make or change a design in the AI design tab, with your own API key or through Claude Code / Codex. Or connect RO2 to **Claude Desktop, Claude Code or Codex** in one click and ask from there. The AI builds each page as an HTML layer at the design's exact size, looks at its work with screenshots and fixes it; it can also add text, shapes, your own photos and logos, icons and video, grade colours, set up the timeline and export. It knows what you've selected ("make this bigger"), and **Undo AI changes** takes back everything it did in one step (hold Compare to see before and after).
+- **HTML layers**: paste or write HTML/CSS/JS (Elements › Code & motion, or Edit code with a live preview). It becomes a layer; animations play in videos and GIFs, or right on the page with Play here. **Double-click to edit inside it**: move, resize (with snapping), retype and restyle any part by hand while it stays live HTML, so an AI can build the skeleton, you fine-tune, and the AI can keep working without undoing your adjustments. "Make editable" turns it into normal text boxes, shapes (with their gradients and shadows) and pictures.
 - **Video**: pages are scenes in a lite timeline (durations, 20 transitions, music with fade out, preview). Animated HTML and video clips (trim, sound on/off) play on their page. Export MP4, WebM (optionally see-through) or GIF; open the result in RO3 for heavier editing. Uses RO3's video engine.
 - **Resize**: change the whole design to any preset or custom size; content scales to fit (or keeps its size); optionally as a resized copy, or as several copies at once (pick many sizes; each becomes its own design on Home).
 - **Export**: PNG (optionally transparent), JPG, WebP at 0.5×–4×, vector SVG (fonts embedded) and vector PDF (all pages in one file); one page or all; Copy as PNG; MP4, WebM and GIF for moving designs.
@@ -52,7 +52,7 @@ npm test            # quick checks: icons, fonts, model catalog, shapes, imports
 npm run e2e         # drives the real window and saves ~60 screenshots to test/e2e-out (Linux: needs xvfb-run)
 ```
 
-`RO2_MODELS=/path/to/models npm run e2e` also runs the AI checks. `E2E=test/e2e-ai.js E2E_OUT=test/e2e-ai-out npm run e2e` runs the AI design / HTML / video checks. `RO2_USER_DATA`, `RO2_DESIGNS` and `RO2_MODELS` point the app at other folders; `RO2_DEVTOOLS=1` opens DevTools.
+`RO2_MODELS=/path/to/models npm run e2e` also runs the AI checks. `E2E=test/e2e-ai.js E2E_OUT=test/e2e-ai-out npm run e2e` runs the AI design / HTML / video checks, and `E2E=test/e2e-inside.js E2E_OUT=test/e2e-inside-out npm run e2e` the editing-inside-HTML and AI-undo checks. `RO2_USER_DATA`, `RO2_DESIGNS` and `RO2_MODELS` point the app at other folders; `RO2_DEVTOOLS=1` opens DevTools.
 
 ## Code map
 
@@ -66,7 +66,7 @@ src/video.js           design → video: scenes (stills + recorded HTML + clips)
 src/engine/            the video engine, shared with RO3 (ffmpeg, media, formats, timeline, color-grade)
 src/connectors.js      the local bridge + Claude Desktop / Claude Code / Codex plugin install
 src/ai.js, src/llm.js  Claude Code / Codex CLIs; API providers and the tool loop for the in-app assistant
-mcp/                   ro2-mcp.js (stdio MCP server), tools.js (the 31 tools), guide.js (ro2_guide)
+mcp/                   ro2-mcp.js (stdio MCP server), tools.js (the 32 tools), guide.js (ro2_guide)
 src/brand.js           brand kits (brand.json + logo files), served at ro2://brand/
 src/preload.js         window.ro2: the only bridge to the computer
 src/renderer/
@@ -78,18 +78,21 @@ src/renderer/
   js/ctxbar.js         the context bar, floating toolbar, right-click menu
   js/editor/           editor.js (canvas, pages, assets, history, snapping, zoom), fab.js (fabric setup,
                        handles, the Line object), shapes.js, objects.js, render.js (export/thumbnails), crop.js
-  js/panels/           elements, text, photos (+uploads), background, ai, layers (+templates), props
+  js/panels/           elements, text, photos (+uploads), background, ai, layers, assistant, props
                        (position, effects, curve), image (frames, filters), color (picker), brand
   js/modals/           new, resize, export, settings
   js/ai/               ai.worker.js (onnxruntime-web: removebg, SAM, LaMa inpaint/expand), client.js
                        (worker RPC, model download prompt), studio.js (the AI focus mode), patch.worker.js,
                        layerize.js (Make editable: OCR + auto-segment + build), layers-studio.js (its screen); studio.js also has Touch up and Colour grade
   js/agent.js          every AI tool, run in the window
+  js/ai-changes.js     Undo AI changes (a copy of the design before an AI's changes)
+  js/html-inside.js, js/html-edits.js   editing inside an HTML layer, and how the edits live in the code
+  js/html-live.js      HTML layers sharp at any zoom; Play here
   js/panels/assistant.js  the AI design tab
   js/html-layer.js, js/html-to-layers.js, js/modals/html-editor.js   HTML layers
   js/video-export.js, js/video-layer.js, js/timeline.js             video
   js/grade.js          colour grade looks, hue shift, palette swap (Lab), LUT-based apply
-  js/templates.js, js/sizes.js, js/fonts.js, js/ui.js
+  js/templates.js (only for tests now), js/sizes.js, js/fonts.js, js/ui.js
   vendor/              fabric 7.4.0, onnxruntime-web 1.30.0, lucide-static 1.49.0, 40 fonts,
                        tesseract.js 7.0.0, qrcode-generator 2.0.4 (refresh: node tools/vendor.mjs)
 build/make-icon.py     draws build/icon.svg + icon.png (and the title-bar mark)

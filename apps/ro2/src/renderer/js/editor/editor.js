@@ -101,7 +101,7 @@ export class Editor extends EventTarget {
   // The whole design as one JSON string (with the assets it uses)
   toFile() {
     this.syncPage();
-    const used = new Set(); const walk = (o) => { if (o.assetId) used.add(o.assetId); if (o.ro2GradeSrc) used.add(o.ro2GradeSrc); (o.objects || []).forEach(walk); if (o.clipPath) walk(o.clipPath); };
+    const used = new Set(); const walk = (o) => { if (o.assetId) used.add(o.assetId); if (o.ro2GradeSrc) used.add(o.ro2GradeSrc); if (o.ro2Html) for (const [, id] of String(o.ro2Html.html).matchAll(/ro2:\/\/asset\/(a[\w-]+)/g)) used.add(id); (o.objects || []).forEach(walk); if (o.clipPath) walk(o.clipPath); };
     this.doc.pages.forEach((p) => p.objects.forEach(walk));
     const assets = {}; for (const id of used) if (this.assets.has(id)) assets[id] = this.assets.get(id);
     return { ...this.doc, assets, updated: Date.now() };

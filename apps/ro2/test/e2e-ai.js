@@ -12,15 +12,7 @@ const probe = (f) => JSON.parse(execFileSync(FFPROBE, ['-v', 'error', '-show_str
 const frameAt = (f, t) => execFileSync(FFMPEG, ['-v', 'error', '-ss', String(t), '-i', f, '-frames:v', '1', '-vf', 'scale=96:-2', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
 const diff = (a, b) => { let s = 0; const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) s += Math.abs(a[i] - b[i]); return s / n; };
 
-// the real MCP server, as Claude Desktop / Claude Code / Codex start it
-function mcpClient(app) {
-  const p = spawn(process.execPath, [path.join(__dirname, '..', 'mcp', 'ro2-mcp.js')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', RO2_BRIDGE: path.join(app.getPath('userData'), 'bridge.json') }, stdio: ['pipe', 'pipe', 'pipe'] });
-  let buf = ''; const waiting = new Map(); let id = 0; let stderr = '';
-  p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue; const m = JSON.parse(line); if (m.id != null && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } } });
-  p.stderr.on('data', (d) => { stderr += d; });
-  const rpc = (method, params) => new Promise((res, rej) => { const k = ++id; const t = setTimeout(() => rej(new Error('timeout ' + method + ' ' + stderr.slice(-300))), 10 * 60e3); waiting.set(k, (m) => { clearTimeout(t); m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result); }); p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: k, method, params }) + '\n'); });
-  return { rpc, call: (name, args = {}) => rpc('tools/call', { name, arguments: args }), close: () => p.kill(), stderr: () => stderr };
-}
+const { mcpClient } = require('./mcp-client.js');
 
 module.exports = async function drive({ win, app }) {
   fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT, { recursive: true });

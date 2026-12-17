@@ -1,4 +1,6 @@
 // RO2 boot: title bar, views, keyboard, drag & drop, paste, pages strip and zoom.
+import { insideKey, exitInside } from './html-inside.js';
+import { wireHtmlLive } from './html-live.js';
 import { h, ico, $, loadIcons, toast, toastErr, debounce, menu, MOD, isMac, closePopover, slider } from './ui.js';
 import { initFonts } from './fonts.js';
 import { app, ensureEditor, openFile, saveNow, renameDesign, addFiles, addImage, runStudio } from './app.js';
@@ -96,17 +98,17 @@ function setView(v) {
   $('#home').classList.toggle('hidden', v !== 'home'); $('#editor').classList.toggle('hidden', v !== 'editor');
   renderTbRight();
   if (v === 'home') renderHome();
-  else { ensureEditor(); if (!currentPanel()) openPanel('templates'); }
+  else { ensureEditor(); if (!currentPanel()) openPanel('elements'); }
 }
-async function goHome() { if (app.view === 'home') return renderHome(); closePopover(); if (app.editor?.cropping) app.editor.cropping.done(); await saveNow(true); setView('home'); }
+async function goHome() { if (app.view === 'home') return renderHome(); closePopover(); exitInside({ select: false }); if (app.editor?.cropping) app.editor.cropping.done(); await saveNow(true); setView('home'); }
 
 // ───── stage: selection → toolbars, pages, zoom ─────
 function wireStage() {
-  const ed = ensureEditor(); ed.applyTheme();
+  const ed = ensureEditor(); ed.applyTheme(); wireHtmlLive(ed);
   const onSel = () => { renderCtx(); placeFloat(); syncUndo(); if (ed.cropping) return; const cp = currentPanel(); if (['position', 'effects', 'adjust'].includes(cp)) refresh(); else if (cp === 'layers' || cp === 'ai') refresh(); };
   ed.on('selection', onSel);
   ed.on('modified', debounce(() => { renderCtx(); placeFloat(); const cp = currentPanel(); if (cp === 'position' || cp === 'layers') refresh(); }, 60));
-  ed.on('history', syncUndo); ed.on('change', debounce(updateThumb, 1500));
+  ed.on('history', syncUndo); ed.on('change', markThumb);
   ed.on('view', () => placeFloat()); ed.on('layers', () => { if (currentPanel() === 'layers') refresh(); });
   ed.on('transform', () => { app.transforming = true; $('#floatbar').classList.add('hidden'); });
   ed.canvas.on('mouse:down', () => { closePopover(); });
@@ -120,7 +122,7 @@ function wireStage() {
   ed.on('pages', renderPages); ed.on('page', () => { renderPages(); renderCtx(); if (['layers', 'background'].includes(currentPanel())) refresh(); });
   ed.on('zoom', (z) => { zoomLabel.textContent = Math.round(z * 100) + '%'; zoomRow.set(Math.log2(z)); });
   ed.on('background', () => { if (!ed.active()) renderCtx(); if (currentPanel() === 'background') refresh(); });
-  ed.on('image-dblclick', (img) => { if (img.ro2Html) return import('./modals/html-editor.js').then((m) => m.openHtmlEditor(img)); if (img.ro2Video) return import('./video-layer.js').then((m) => m.openTrim(ed, img)); if (ed.cropping) return ed.cropping.done(); startCrop(ed, img, { onEnd: async (applied) => { if (applied && img.ro2Frame) { (await import('./panels/image.js')).applyFrame(img, img.ro2Frame); ed.canvas.requestRenderAll(); ed.commit(); } renderCtx(); } }).then(renderCtx); });
+  ed.on('image-dblclick', (img) => { if (img.ro2Html) return import('./html-inside.js').then((m) => m.enterInside(ed, img)); if (img.ro2Video) return import('./video-layer.js').then((m) => m.openTrim(ed, img)); if (ed.cropping) return ed.cropping.done(); startCrop(ed, img, { onEnd: async (applied) => { if (applied && img.ro2Frame) { (await import('./panels/image.js')).applyFrame(img, img.ro2Frame); ed.canvas.requestRenderAll(); ed.commit(); } renderCtx(); } }).then(renderCtx); });
   ed.on('contextmenu', ({ target, x, y }) => { if (target && target.selectable !== false && !ed.selected().includes(target)) ed.select(target); contextMenu({ x, y }); });
   // zoom box
   const zb = $('#zoomBox');
@@ -131,7 +133,18 @@ function wireStage() {
 }
 function syncUndo() { if (!app.editor) return; undoB.disabled = !app.editor.canUndo(); redoB.disabled = !app.editor.canRedo(); }
 const thumbs = new Map();
-async function updateThumb() { const ed = app.editor; if (!ed || app.view !== 'editor') return; const id = ed.pageData.id; thumbs.set(id, await thumb(ed, ed.page, 160).catch(() => null)); renderPages(); }
+// page thumbnails: every page that changed is redrawn shortly after (also pages an AI changed and left)
+const dirtyThumbs = new Set(); let thumbBusy = false;
+function markThumb() { const ed = app.editor; if (ed && ed.doc && ed.pageData) dirtyThumbs.add(ed.pageData.id); flushThumbs(); }
+const flushThumbs = debounce(async () => {
+  const ed = app.editor; if (!ed || app.view !== 'editor' || !ed.doc) return; if (thumbBusy) return flushThumbs();
+  thumbBusy = true;
+  try {
+    for (const id of [...dirtyThumbs]) { dirtyThumbs.delete(id); const i = ed.doc.pages.findIndex((p) => p.id === id); if (i < 0) continue; const u = await thumb(ed, i, 160).catch(() => null); if (u) thumbs.set(id, u); }
+    renderPages(); import('./timeline.js').then((m) => m.timelineOpen() && m.renderTimeline()).catch(() => {});
+  } finally { thumbBusy = false; }
+}, 450);
+const updateThumb = markThumb;
 async function renderPages() {
   const ed = app.editor; if (!ed || !ed.doc) return;
   const p = $('#pages'); p.innerHTML = '';
@@ -149,7 +162,7 @@ async function renderPages() {
         drop: (e) => { const from = +e.dataTransfer.getData('text/x-ro2-page'); if (!isNaN(from) && from !== i) ed.movePage(from, i); },
       } }, h('span', String(i + 1)));
     p.append(t);
-    if (!thumbs.has(pg.id)) { thumbs.set(pg.id, null); thumb(ed, i, 160).then((u) => { thumbs.set(pg.id, u); t.style.backgroundImage = `url(${u})`; }).catch(() => {}); }
+    if (!thumbs.has(pg.id)) { thumbs.set(pg.id, null); dirtyThumbs.add(pg.id); flushThumbs(); }
   });
   p.append(h('button.page-add', { html: ico('plus') + '<span>Page</span>', on: { click: () => ed.addPage() } }));
 }
@@ -161,6 +174,7 @@ function once(name) { const t = performance.now(); if (lastRun[name] && t - last
 function wireKeys() {
   addEventListener('keydown', async (e) => {
     const ed = app.editor; if (app.view !== 'editor' || !ed || document.querySelector('.studio, .backdrop')) return;
+    if (app.inside) { if (insideKey(e)) return; if (!(e.metaKey || e.ctrlKey)) return; }
     const t = e.target; const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
     const a = ed.active(); const editingText = a && a.isEditing;
     const mod = e.metaKey || e.ctrlKey; const k = e.key.toLowerCase();

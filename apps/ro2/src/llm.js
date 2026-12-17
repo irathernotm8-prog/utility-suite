@@ -49,14 +49,14 @@ function toolList(kind) {
 const brief = (a) => { const s = JSON.stringify(a || {}); return s.length > 140 ? s.slice(0, 140) + '…' : s; };
 
 // run one user turn. history is mutated (kept per site by the caller).
-async function runTurn({ provider, key, model, system, history, prompt, handle, onEvent = () => {}, signal, maxSteps = 60, vision }) {
+async function runTurn({ provider, key, model, system, history, prompt, images = [], handle, onEvent = () => {}, signal, maxSteps = 60, vision }) {
   const p = PROVIDERS.find((x) => x.id === provider.id) || provider; const base = (provider.base || p.base || '').replace(/\/$/, ''); const useVision = vision ?? p.vision;
   if (!base) throw new Error('Set the API address for this provider in Settings › AI.');
   if (!key && !p.noKey) throw new Error(`Add your ${p.name} API key in Settings › AI.`);
   const mdl = model || p.model; if (!mdl) throw new Error('Choose a model in Settings › AI.');
   const by = p.name.split(' · ').pop();
   if (p.kind === 'anthropic') {
-    history.push({ role: 'user', content: [{ type: 'text', text: prompt }] });
+    history.push({ role: 'user', content: [{ type: 'text', text: prompt }, ...(useVision ? images.map((d) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: d } })) : [])] });
     const tools = toolList('anthropic'); tools[tools.length - 1].cache_control = { type: 'ephemeral' };
     for (let step = 0; step < maxSteps; step++) {
       pruneImages(history);
@@ -81,7 +81,7 @@ async function runTurn({ provider, key, model, system, history, prompt, handle, 
   }
   // OpenAI-compatible
   if (!history.length || history[0].role !== 'system') history.unshift({ role: 'system', content: system }); else history[0].content = system;
-  history.push({ role: 'user', content: prompt });
+  history.push({ role: 'user', content: useVision && images.length ? [{ type: 'text', text: prompt }, ...images.map((d) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${d}` } }))] : prompt });
   const headers = key ? { Authorization: `Bearer ${key}` } : {};
   if (provider.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/irathernotm8-prog/utility-suite'; headers['X-Title'] = 'RO2'; }
   for (let step = 0; step < maxSteps; step++) {
