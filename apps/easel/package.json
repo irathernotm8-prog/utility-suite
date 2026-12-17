@@ -1,0 +1,33 @@
+{
+  "name": "easel",
+  "productName": "Easel",
+  "version": "0.1.0",
+  "description": "Easel: a paint and drawing studio for you and your AI. Pressure-sensitive brushes, ink layers where every line stays editable, paint layers with blend modes, gap-closing fill, mirror drawing, a reference panel, timelapse replays, and a Claude/Codex plugin that draws stroke by stroke: cartoon characters, caricatures from a photo (with on-device face landmarks), inking and colouring your sketches.",
+  "main": "src/main.js",
+  "author": "Bilal",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run.js",
+    "e2e": "node test/e2e.js",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win --x64"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.bilal.easel",
+    "productName": "Easel",
+    "copyright": "Personal use",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "mcp/**/*", "build/icon.png", "package.json"],
+    "asarUnpack": ["mcp/**/*"],
+    "fileAssociations": [{ "ext": "easel", "name": "Easel drawing", "role": "Editor", "icon": "build/icon.png" }],
+    "mac": { "target": ["dmg", "zip"], "icon": "build/icon.png", "category": "public.app-category.graphics-design", "darkModeSupport": true },
+    "win": { "target": ["zip"], "icon": "build/icon.png" }
+  }
+}

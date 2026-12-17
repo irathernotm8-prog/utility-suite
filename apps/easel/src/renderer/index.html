@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' easel:; img-src 'self' easel: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' easel: 'wasm-unsafe-eval'; connect-src 'self' easel: data: blob:; media-src blob: data:; worker-src blob: easel:">
+  <title>Easel</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="titlebar">
+    <div class="tb-left">
+      <button id="homeBtn" class="tb-btn" title="All drawings (⌘O)" data-icon="grid"></button>
+      <div id="docTitle" class="doc-title" title="Rename"><input id="docName" spellcheck="false" value=""></div>
+      <span id="saveState" class="save-state"></span>
+    </div>
+    <div class="tb-mid">
+      <button id="undoBtn" class="tb-btn" title="Undo (⌘Z)" data-icon="undo"></button>
+      <button id="redoBtn" class="tb-btn" title="Redo (⇧⌘Z)" data-icon="redo"></button>
+    </div>
+    <div class="tb-right">
+      <button id="themeBtn" class="tb-btn" title="Light / dark" data-icon="moon"></button>
+      <button id="timelapseBtn" class="tb-btn" title="Timelapse video" data-icon="film"></button>
+      <button id="exportBtn" class="btn primary sm">Export</button>
+    </div>
+  </header>
+
+  <section id="home" hidden>
+    <div class="home-head">
+      <div><h1>Drawings</h1><p class="mut">Everything is saved as you draw, in <span id="homeRoot" class="link"></span>.</p></div>
+      <button id="homeNew" class="btn primary">New drawing</button>
+    </div>
+    <div id="homeGrid" class="home-grid"></div>
+  </section>
+
+  <section id="studio">
+    <nav id="tools">
+      <div class="tool-group" id="brushTools"></div>
+      <div class="tool-sep"></div>
+      <button class="tool" data-tool="fill" title="Fill (G)" data-icon="bucket"></button>
+      <button class="tool" data-tool="select" title="Select lines (V): click a line on an ink layer, drag to move, Delete to remove" data-icon="cursor"></button>
+      <button class="tool" data-tool="pick" title="Pick colour (I, or hold Alt)" data-icon="pipette"></button>
+      <button class="tool" data-tool="hand" title="Move the view (H, or hold Space)" data-icon="hand"></button>
+      <div class="tool-fill"></div>
+      <button id="swatch" class="swatch-big" title="Colour"><span id="swatchFill"></span></button>
+    </nav>
+
+    <div id="center">
+      <div id="ctxbar"></div>
+      <div id="stage">
+        <canvas id="view"></canvas>
+        <div id="aiPill" class="ai-pill" hidden><span class="dot"></span><span id="aiPillText">Claude is drawing</span></div>
+        <div id="aiChip" class="ai-chip" hidden>
+          <span id="aiChipText">Claude’s changes</span>
+          <button id="aiHold" class="chip-btn">Hold to compare</button>
+          <button id="aiUndo" class="chip-btn">Undo AI changes</button>
+          <button id="aiRedo" class="chip-btn" hidden>Redo</button>
+          <button id="aiClose" class="chip-x" data-icon="x"></button>
+        </div>
+        <div id="zoomBox" class="zoom-box"><button id="zoomOut" data-icon="minus"></button><button id="zoomPct">100%</button><button id="zoomIn" data-icon="plus"></button><button id="zoomFit" title="Fit (⌘0)" data-icon="fit"></button></div>
+        <div id="dropHint" class="drop-hint" hidden>Drop pictures to add them as references</div>
+      </div>
+    </div>
+
+    <aside id="panel">
+      <div class="tabs" id="panelTabs">
+        <button data-tab="paint" class="on">Paint</button>
+        <button data-tab="refs">Reference</button>
+        <button data-tab="ai">Claude<span id="aiDot" class="tab-dot"></span></button>
+      </div>
+      <div id="tab-paint" class="tab-body">
+        <div class="sect"><div id="picker"></div></div>
+        <div class="sect grow">
+          <div class="sect-head"><b>Layers</b><span class="grow"></span>
+            <button class="icon-btn" id="addInk" title="New ink layer (lines stay editable)" data-icon="pen"></button>
+            <button class="icon-btn" id="addPaint" title="New paint layer" data-icon="drop"></button>
+            <button class="icon-btn" id="layerMore" title="More" data-icon="dots"></button>
+          </div>
+          <div id="layers"></div>
+          <div id="layerProps"></div>
+        </div>
+      </div>
+      <div id="tab-refs" class="tab-body" hidden></div>
+      <div id="tab-ai" class="tab-body" hidden></div>
+    </aside>
+  </section>
+
+  <div id="sheetHost"></div>
+  <div id="popHost"></div>
+  <div id="toasts"></div>
+
+  <script src="js/icons.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/picker.js"></script>
+  <script src="js/panels.js"></script>
+  <script src="js/face.js"></script>
+  <script src="js/timelapse.js"></script>
+  <script src="js/agent.js"></script>
+  <script src="js/boot.js"></script>
+</body>
+</html>
