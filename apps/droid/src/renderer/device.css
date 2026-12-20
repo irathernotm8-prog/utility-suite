@@ -69,3 +69,10 @@ html, body { overflow: hidden; }
 .range { width: 100%; accent-color: var(--acc); }
 #toasts { right: 12px; bottom: 12px; }
 #toasts .toast { min-width: 220px; max-width: 300px; }
+
+/* an AI is using this phone */
+#aiPill { position: absolute; z-index: 9; top: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 7px; padding: 6px 12px 6px 8px; border-radius: 999px; background: rgba(8, 14, 11, .82); backdrop-filter: blur(10px); color: #eafff2; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.4), 0 0 0 1px rgba(73,224,138,.45); pointer-events: none; animation: aiIn .18s ease-out; }
+#aiPill .orb { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--acc-grad); color: var(--on-acc); flex: none; animation: aiPulse 1.4s ease-in-out infinite; }
+#aiPill span { overflow: hidden; text-overflow: ellipsis; }
+@keyframes aiIn { from { opacity: 0; transform: translate(-50%, -6px); } }
+@keyframes aiPulse { 50% { box-shadow: 0 0 0 5px rgba(73,224,138,.25); } }

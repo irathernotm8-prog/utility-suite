@@ -111,7 +111,7 @@ function render() {
   v.classList.remove('flush');
   v.onscroll = null;
   if (S.view !== 'apps' || !S.browser) S.browser = S.view === 'apps' ? S.browser : null;
-  ({ devices: renderDevices, apps: renderApps, library: renderLibrary, system: renderSystem, settings: renderSettings })[S.view]();
+  ({ devices: renderDevices, ai: renderAI, apps: renderApps, library: renderLibrary, system: renderSystem, settings: renderSettings })[S.view]();
   hydrateIcons(v);
 }
 

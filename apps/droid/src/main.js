@@ -17,6 +17,12 @@ const sources = require('./core/sources');
 const location = require('./core/location');
 const host = require('./core/host');
 const { download } = require('./core/download');
+const connectors = require('./connectors');
+const { makeHandlers } = require('./mcp-handlers');
+const ai = require('./ai');
+const llm = require('./llm');
+const { INSTRUCTIONS, GUIDE } = require('../mcp/tools');
+const { safeStorage } = require('electron');
 
 const DEMO = process.env.DROID_DEMO === '1';
 if (process.env.DROID_USER_DATA) app.setPath('userData', process.env.DROID_USER_DATA);
@@ -37,7 +43,7 @@ const P = {
   tmp: () => path.join(DATA, 'cache', 'tmp'),
   captures: () => path.join(app.getPath('pictures'), 'Droid'),
 };
-const DEFAULTS = { theme: 'system', sdkRoot: null, emulatorWindow: 'hidden', autoInstall: true, installTarget: null, showAllImages: false, licensesAccepted: [], onboarded: false, dock: 'right' };
+const DEFAULTS = { aiProvider: 'auto', aiModels: {}, aiKeys: {}, theme: 'system', sdkRoot: null, emulatorWindow: 'hidden', autoInstall: true, installTarget: null, showAllImages: false, licensesAccepted: [], onboarded: false, dock: 'right' };
 let settings = { ...DEFAULTS, ...readJson(P.settings(), {}) };
 const saveSettings = () => writeJson(P.settings(), settings);
 const sdkRoot = () => process.env.DROID_SDK || settings.sdkRoot || path.join(DATA, 'sdk');
@@ -137,7 +143,7 @@ function openDeviceWindow(id) {
   win.on('moved', remember);
   win.on('minimize', () => pauseStream(view));
   win.on('restore', () => restartStream(view));
-  win.on('focus', () => pushClipboard(view));
+  win.on('focus', () => { lastFocused = id; pushClipboard(view); });
   // Closing the phone window turns the device off (Quick Boot saves where you were).
   win.on('close', () => { const s = runner.session(id); if (s && !['stopping', 'stopped'].includes(s.state)) runner.stop(id).catch(() => {}); });
   win.on('closed', () => { stopStream(view); stopAudio(view); views.delete(id); });
@@ -165,7 +171,7 @@ function restartStream(v) {
   if (!c || !v.want || v.win.isDestroyed() || v.win.isMinimized()) return;
   const myStream = c.streamScreen(v.want, (f) => {
     if (v.win.isDestroyed()) return;
-    v.last = f;
+    v.last = f; v.lastAt = Date.now();
     if (v.inFlight) { v.pending = f; return; }
     sendFrame(v, f);
   }, () => {
@@ -393,6 +399,97 @@ function setupWebSession() {
   });
 }
 
+// ───────────────────────── catalog + F-Droid (shared by the windows and the AI tools)
+async function catalogImages(force) {
+    if (DEMO) {
+      const fake = (api, tag, size) => ({ path: `system-images;android-${api};${tag};arm64-v8a`, api: String(api), apiNum: api, tag, tagName: catalog.TAGS[tag].name, tagRank: catalog.TAGS[tag].rank, abi: 'arm64-v8a', name: catalog.androidName(api), size, revision: '1' });
+      const images = [36, 35, 34, 33, 31, 30].flatMap((a) => [fake(a, 'google_apis_playstore', 1.9e9 - (36 - a) * 8e7), fake(a, 'google_apis', 1.8e9 - (36 - a) * 8e7), fake(a, 'default', 8e8)]);
+      return { images, all: images, recommended: images[0].path, installed: [images[0].path], emulator: { version: 'demo', size: 0 }, platformTools: { version: 'demo', size: 0 }, licenses: {} };
+    }
+    const cat = await sdk.loadCatalog({ force: !!force });
+    const rec = require('./core/repo').recommended(cat.images);
+    return { images: cat.images, all: cat.allImages, recommended: rec?.path || null, installed: sdk.installedImages().map((i) => i.path), emulator: cat.emulator, platformTools: cat.platformTools, licenses: cat.licenses };
+  }
+
+async function installFromFdroid(pkg, deviceId) {
+    const meta = await sources.fdroidPackage(pkg);
+    const dev = store.get(deviceId);
+    let lastErr = null;
+    for (const b of meta.builds.slice(0, 4)) {
+      const file = path.join(P.apks(), `${pkg}_${b.versionCode}.apk`);
+      const tid = `fd-${pkg}`;
+      try {
+        if (!fs.existsSync(file)) {
+          broadcast('toast', { id: tid, kind: 'busy', title: 'Downloading from F-Droid…', text: `${pkg} ${b.versionName}` });
+          await download(b.url, file, { onProgress: (p) => p.total && broadcast('toast', { id: tid, kind: 'busy', title: `Downloading from F-Droid… ${Math.round((p.got / p.total) * 100)}%`, text: `${pkg} ${b.versionName}` }) });
+          broadcast('library:changed', null);
+        }
+        if (!dev) { broadcast('toast', { id: tid, kind: 'ok', title: 'Added to your app library', text: pkg }); return { file }; }
+        // processor-specific builds: skip ones that can't run on this device
+        const info = apk.inspect(file);
+        if (info.abis && info.abis.length && !info.abis.includes(dev.image.abi) && meta.builds.length > 1) { lastErr = new Error('wrong processor'); continue; }
+        broadcast('toast', { id: tid, kind: 'ok', title: 'Downloaded from F-Droid', text: pkg });
+        await installFile(deviceId, file, { label: `${pkg} ${b.versionName}` });
+        return { file };
+      } catch (e) { lastErr = e; if (!/processor|NO_MATCHING_ABIS/i.test(e.message)) throw e; }
+    }
+    throw lastErr || new Error('No build of this app runs on this device');
+  }
+
+// ───────────────────────── AI: one set of tools for the Claude / Codex plugin and the in-app AI tab
+// store / runner / adb are rebuilt when the SDK folder changes, so the tools reach them through these forwarders.
+const live = (get) => new Proxy({}, { get: (_, k) => { const o = get(); const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } });
+let lastFocused = null;
+const focusedId = () => {
+  const w = BrowserWindow.getFocusedWindow();
+  for (const [id, v] of views) if (v.win === w) return id;
+  return lastFocused && views.has(lastFocused) ? lastFocused : null;
+};
+async function rotationOf(id) {
+  const v = views.get(id);
+  if (v && v.last && v.last.rotation && Date.now() - (v.lastAt || 0) < 4000) return v.last.rotation;
+  const c = client(id); if (!c) return 'PORTRAIT';
+  const r = await c.call('getScreenshot', { format: 'RGB888', width: 8, height: 8 }, { timeout: 8000 }).catch(() => null);
+  return (r && r.format && r.format.rotation && r.format.rotation.rotation) || 'PORTRAIT';
+}
+const tools = makeHandlers({
+  store: live(() => store), runner: live(() => runner), adb: live(() => adb),
+  client, startDevice, stopDevice: (id) => runner.stop(id), installFile, installFromFdroid, sources, catalogImages, focusedId, rotationOf,
+  nativeImage, downloadsDir: () => app.getPath('downloads'), broadcast, download, apksDir: () => P.apks(), cities: location.CITIES,
+});
+
+// keys are encrypted with the system keychain; the windows only ever learn whether one is saved
+const keyOf = (prov) => { const k = settings.aiKeys && settings.aiKeys[prov]; if (!k) return ''; try { return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(k, 'base64')) : Buffer.from(k, 'base64').toString('utf8'); } catch { return ''; } };
+const setKey = (prov, key) => { settings.aiKeys = { ...(settings.aiKeys || {}) }; if (!key) delete settings.aiKeys[prov]; else settings.aiKeys[prov] = (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(key) : Buffer.from(key, 'utf8')).toString('base64'); saveSettings(); };
+
+function aiContext(deviceId) {
+  const list = store.all().map((d) => `- ${d.name} (${d.image.name}, ${d.image.tagName}${d.image.tag === 'google_apis_playstore' ? ', no root' : ', root OK'}): ${runner.session(d.id) ? runner.session(d.id).state : 'off'}`).join('\n');
+  const d = deviceId && store.get(deviceId);
+  return `Devices in Droid right now:\n${list || '(none yet)'}\n${d ? `The user picked "${d.name}" for this conversation; use device "${d.name}" unless they say otherwise.` : ''}\nDownloads folder on the computer: ${app.getPath('downloads')} (files you copy off devices go to Droid/<device>/ inside it).`;
+}
+const chats = { api: [], session: null, ctl: null };
+async function askAI({ prompt, provider, deviceId, model }) {
+  if (chats.ctl) throw new Error('Already working on something. Stop it first.');
+  const ctl = new AbortController(); chats.ctl = ctl;
+  const ev = (e) => mainWin && mainWin.webContents.send('ai:event', e);
+  try {
+    const route = provider === 'auto' ? (ai.cli('claude') ? 'claude-code' : ai.cli('codex') ? 'codex' : keyOf('anthropic') ? 'anthropic' : keyOf('openai') ? 'openai' : 'claude-code') : provider;
+    if (route === 'claude-code' || route === 'codex') {
+      connectors.installScript();
+      const full = `You are working inside Droid, the user's virtual Android phone app, through its "droid" tools. ${INSTRUCTIONS}\n\n${aiContext(deviceId)}\n\nThe user asks:\n${prompt}`;
+      const r = await ai.askAgent({ prompt: full, entry: connectors.connectorStatus().entry, cwd: path.join(USER, 'agent'), signal: ctl.signal, provider: route === 'codex' ? 'codex' : 'claude', resume: route === 'claude-code' ? chats.session : null, onEvent: ev });
+      if (r.session) chats.session = r.session;
+      return { who: r.who, text: r.text };
+    }
+    const prov = llm.PROVIDERS.find((p) => p.id === route);
+    if (!prov) throw new Error('Pick how to reach the AI in the AI tab.');
+    const system = `${INSTRUCTIONS}\n\n${GUIDE}\n\n${aiContext(deviceId)}`;
+    const base = process.env[`DROID_${prov.id.toUpperCase()}_BASE`];   // tests point this at a stand-in server
+    const r = await llm.runTurn({ provider: base ? { ...prov, base } : prov, key: keyOf(prov.id), model: typeof (settings.aiModels || {})[prov.id] === 'string' ? settings.aiModels[prov.id] : undefined, system, history: chats.api, prompt, handle: (n, a) => tools.handle(n, a, prov.kind === 'anthropic' ? 'Claude' : 'GPT'), onEvent: ev, signal: ctl.signal, maxSteps: 80 });
+    return { who: prov.name.split(' · ').pop(), text: r.text };
+  } finally { chats.ctl = null; }
+}
+
 // ───────────────────────── IPC
 const h = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => {
   try { return { ok: true, data: await fn(...a, e) }; } catch (err) { return { ok: false, error: err.message || String(err) }; }
@@ -413,16 +510,7 @@ function registerIpc() {
   }));
   h('settings:set', (patch) => { settings = { ...settings, ...patch }; saveSettings(); if (patch.theme) nativeTheme.themeSource = patch.theme; broadcast('settings:changed', settings); return settings; });
 
-  h('catalog:images', async (force) => {
-    if (DEMO) {
-      const fake = (api, tag, size) => ({ path: `system-images;android-${api};${tag};arm64-v8a`, api: String(api), apiNum: api, tag, tagName: catalog.TAGS[tag].name, tagRank: catalog.TAGS[tag].rank, abi: 'arm64-v8a', name: catalog.androidName(api), size, revision: '1' });
-      const images = [36, 35, 34, 33, 31, 30].flatMap((a) => [fake(a, 'google_apis_playstore', 1.9e9 - (36 - a) * 8e7), fake(a, 'google_apis', 1.8e9 - (36 - a) * 8e7), fake(a, 'default', 8e8)]);
-      return { images, all: images, recommended: images[0].path, installed: [images[0].path], emulator: { version: 'demo', size: 0 }, platformTools: { version: 'demo', size: 0 }, licenses: {} };
-    }
-    const cat = await sdk.loadCatalog({ force: !!force });
-    const rec = require('./core/repo').recommended(cat.images);
-    return { images: cat.images, all: cat.allImages, recommended: rec?.path || null, installed: sdk.installedImages().map((i) => i.path), emulator: cat.emulator, platformTools: cat.platformTools, licenses: cat.licenses };
-  });
+  h('catalog:images', (force) => catalogImages(force === true));
   h('sdk:status', () => sdk.status());
   h('sdk:plan', (imagePath) => sdk.plan(imagePath));
   h('sdk:install', async (item) => { await sdk.install(item, progress); broadcast('sdk:changed', sdk.status()); return sdk.status(); });
@@ -480,7 +568,7 @@ function registerIpc() {
   h('devices:pin', (id, pinned) => { store.update(id, { pinned }); broadcast('devices:changed', null); return true; });
   h('devices:usage', (id) => { const d = store.get(id); return d ? diskUsage(avdDir(P.avd(), d)) : 0; });
 
-  h('device:start', (id, opts) => startDevice(id, opts || {}).then(() => true));
+  h('device:start', (id, opts) => startDevice(id, opts && !opts.sender ? opts : {}).then(() => true));
   h('device:stop', (id) => runner.stop(id).then(() => true));
   h('device:forceStop', (id) => runner.stop(id, { force: true }).then(() => true));
   h('device:restart', async (id, opts = {}) => {
@@ -523,7 +611,7 @@ function registerIpc() {
   });
   h('view:prefs', (id, patch) => {
     const f = path.join(DATA, 'windows.json'); const u = readJson(f, {});
-    if (patch) { u[id] = { ...(u[id] || {}), ...patch }; writeJson(f, u); }
+    if (patch && typeof patch === 'object' && !patch.sender && !Array.isArray(patch)) { u[id] = { ...(u[id] || {}), ...patch }; writeJson(f, u); }
     const v = views.get(id);
     const d = v ? screen.getDisplayMatching(v.win.getBounds()) : screen.getPrimaryDisplay();
     return { ...(u[id] || {}), workArea: d.workArea, scaleFactor: d.scaleFactor };
@@ -643,30 +731,7 @@ function registerIpc() {
   // apps
   h('apps:search', (q) => sources.fdroidSearch(q));
   h('apps:about', (pkg) => sources.fdroidAbout(pkg));
-  h('apps:fdroid', async (pkg, deviceId) => {
-    const meta = await sources.fdroidPackage(pkg);
-    const dev = store.get(deviceId);
-    let lastErr = null;
-    for (const b of meta.builds.slice(0, 4)) {
-      const file = path.join(P.apks(), `${pkg}_${b.versionCode}.apk`);
-      const tid = `fd-${pkg}`;
-      try {
-        if (!fs.existsSync(file)) {
-          broadcast('toast', { id: tid, kind: 'busy', title: 'Downloading from F-Droid…', text: `${pkg} ${b.versionName}` });
-          await download(b.url, file, { onProgress: (p) => p.total && broadcast('toast', { id: tid, kind: 'busy', title: `Downloading from F-Droid… ${Math.round((p.got / p.total) * 100)}%`, text: `${pkg} ${b.versionName}` }) });
-          broadcast('library:changed', null);
-        }
-        if (!dev) { broadcast('toast', { id: tid, kind: 'ok', title: 'Added to your app library', text: pkg }); return { file }; }
-        // processor-specific builds: skip ones that can't run on this device
-        const info = apk.inspect(file);
-        if (info.abis && info.abis.length && !info.abis.includes(dev.image.abi) && meta.builds.length > 1) { lastErr = new Error('wrong processor'); continue; }
-        broadcast('toast', { id: tid, kind: 'busy', title: 'Downloaded', text: pkg, done: true });
-        await installFile(deviceId, file, { label: `${pkg} ${b.versionName}` });
-        return { file };
-      } catch (e) { lastErr = e; if (!/processor|NO_MATCHING_ABIS/i.test(e.message)) throw e; }
-    }
-    throw lastErr || new Error('No build of this app runs on this device');
-  });
+  h('apps:fdroid', (pkg, deviceId) => installFromFdroid(pkg, deviceId));
   h('library:list', () => library());
   h('library:install', (file, deviceId) => installFile(deviceId, file));
   h('library:remove', (file) => { if (path.dirname(file) !== P.apks()) throw new Error('Not in the library'); fs.rmSync(file, { force: true }); broadcast('library:changed', null); return true; });
@@ -703,6 +768,21 @@ function registerIpc() {
     return { dir, restart: true };
   });
   h('app:relaunch', () => { app.relaunch(); app.exit(0); });
+
+  // AI tab
+  h('ai:status', () => ({
+    plugin: connectors.connectorStatus(),
+    cli: { claude: ai.cli('claude'), codex: ai.cli('codex') },
+    providers: llm.PROVIDERS.filter((p) => ['anthropic', 'openai'].includes(p.id)).map((p) => ({ id: p.id, name: p.name, model: (typeof (settings.aiModels || {})[p.id] === 'string' && settings.aiModels[p.id]) || p.model, keyUrl: p.keyUrl, hasKey: !!keyOf(p.id) })),
+    provider: settings.aiProvider || 'auto', busy: !!chats.ctl,
+  }));
+  h('ai:connect', (which) => (which === 'desktop' ? connectors.connectDesktop() : which === 'code' ? connectors.connectCode() : connectors.connectCodex()));
+  h('ai:disconnect', (which) => connectors.disconnect(which));
+  h('ai:key', (prov, key, model) => { if (typeof key === 'string') setKey(prov, key.trim()); if (typeof model === 'string') { settings.aiModels = { ...(settings.aiModels || {}), [prov]: model || undefined }; saveSettings(); } return true; });
+  h('ai:provider', (p) => { settings.aiProvider = p; saveSettings(); return p; });
+  h('ai:ask', (prompt, opts = {}) => askAI({ prompt, provider: opts.provider || settings.aiProvider || 'auto', deviceId: opts.deviceId || null }));
+  h('ai:stop', () => { if (chats.ctl) chats.ctl.abort(); return true; });
+  h('ai:reset', () => { chats.api = []; chats.session = null; return true; });
 }
 
 let _dragIcon = null;
@@ -730,11 +810,14 @@ app.whenReady().then(() => {
       { role: 'windowMenu' },
     ]));
   }
-  createMain();
+  if (!process.argv.includes('--hidden')) createMain();
   adb.startServer();
+  // the Claude / Codex plugin talks to this running app over a private local bridge
+  connectors.startBridge((name, args, who) => tools.handle(name, args, who), (st) => broadcast('ai:plugin', st));
+  connectors.refreshInstalled();
   // test hook: test/e2e drives the real windows through this
   if (process.env.DROID_E2E) {
-    global.__droid = { get mainWin() { return mainWin; }, views, get store() { return store; }, get runner() { return runner; }, startDevice, openDeviceWindow, P, settings: () => settings };
+    global.__droid = { tools, connectors, askAI, get mainWin() { return mainWin; }, views, get store() { return store; }, get runner() { return runner; }, startDevice, openDeviceWindow, P, settings: () => settings };
     require(process.env.DROID_E2E)(global.__droid).catch((e) => { console.error('E2E FAILED', e); app.exit(1); });
   }
   app.on('activate', () => { if (!mainWin) createMain(); });
@@ -751,4 +834,4 @@ app.on('before-quit', async (e) => {
   app.quit();
 });
 app.on('window-all-closed', () => { if (!isMac || !runner?.list().length) app.quit(); });
-process.on('exit', () => { try { runner && runner.killAll(); } catch {} });
+process.on('exit', () => { try { connectors.stopBridge(); } catch {} try { runner && runner.killAll(); } catch {} });

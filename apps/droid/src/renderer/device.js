@@ -24,7 +24,7 @@ async function boot() {
   V.audio = V.dev.options.audio;
   document.title = V.dev.name;
   document.body.classList.add(`a-${V.dev.accent}`);
-  V.prefs = await call('view:prefs', ID).catch(() => ({}));
+  V.prefs = await call('view:prefs', ID, null).catch(() => ({}));
   buildTools();
   V.gl = makeRenderer($('#screen'));
   V.n = pickSize(V.prefs.n);
@@ -38,10 +38,19 @@ async function boot() {
   window.droid.on('device:state', (s) => { if (s.id !== ID) return; V.state = s.state; if (s.state === 'starting') { V.err = null; V.gotFrame = false; V.startedAt = Date.now(); } renderOverlay(); updateTools(); if (s.state === 'running' && V.panel) renderPanel(); });
   window.droid.on('sdk:progress', (p) => { if (p.deviceId !== ID) return; V.dl = p.phase === 'done' ? null : p; renderOverlay(); });
   window.droid.on('toast', (t) => { if (t.device === ID) toast(t); });
+  // an AI (Claude, Codex, the AI tab) is driving this phone: say what it's doing
+  let aiTimer = null;
+  window.droid.on('ai:activity', (a) => {
+    if (a.id !== ID) return;
+    const p = $('#aiPill');
+    p.innerHTML = `<span class="orb">${icon('sparkle', 11)}</span><span>${esc(a.who)} · ${esc(a.text)}</span>`;
+    p.hidden = false; p.style.animation = 'none'; void p.offsetWidth; p.style.animation = '';
+    clearTimeout(aiTimer); aiTimer = setTimeout(() => { p.hidden = true; }, 20000);   // stays while the AI keeps working
+  });
   window.droid.on('files:changed', (f) => { if (f.id === ID && V.panel === 'files') renderPanel(); });
   window.droid.on('apps:changed', (f) => { if (f.id === ID && V.panel === 'apps') renderPanel(); });
   window.droid.on('devices:changed', async () => { const h = await call('view:hello', ID).catch(() => null); if (h) { const resize = h.device.screen.w !== V.dev.screen.w || h.device.screen.h !== V.dev.screen.h || h.device.style !== V.dev.style || h.device.finish !== V.dev.finish; V.dev = h.device; if (resize) { V.n = pickSize(V.n); layout(); } } });
-  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', async () => { V.prefs = await call('view:prefs', ID).catch(() => V.prefs); V.n = pickSize(V.n); layout(); });
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', async () => { V.prefs = await call('view:prefs', ID, null).catch(() => V.prefs); V.n = pickSize(V.n); layout(); });
   setInterval(() => { if (!V.gotFrame) renderOverlay(); }, 1000);
   document.body.classList.add('ready');
   $('#screen').focus();

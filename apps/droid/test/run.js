@@ -260,6 +260,81 @@ test('simulated movement loops around the city', () => {
   assert.ok(Math.abs(walk(0).lat - c.lat) < 0.01);
 });
 
+// ───────── AI plugin
+test('every AI tool has a handler, and the schemas are well formed', () => {
+  const { TOOLS, GUIDE, INSTRUCTIONS } = require('../mcp/tools');
+  const { makeHandlers } = require('../src/mcp-handlers');
+  const { H } = makeHandlers({ store: {}, runner: {}, adb: {}, broadcast() {} });
+  const names = TOOLS.map((t) => t.name);
+  assert.strictEqual(new Set(names).size, names.length, 'duplicate tool names');
+  for (const t of TOOLS) {
+    assert.ok(typeof H[t.name] === 'function', `no handler for ${t.name}`);
+    assert.strictEqual(t.inputSchema.type, 'object');
+    for (const r of t.inputSchema.required || []) assert.ok(t.inputSchema.properties[r], `${t.name}: required ${r} missing`);
+    assert.ok(t.description.length > 20, `${t.name}: describe it`);
+  }
+  for (const k of Object.keys(H)) assert.ok(names.includes(k), `handler ${k} isn't listed`);
+  assert.ok(GUIDE.includes('inspect_app') && INSTRUCTIONS.length > 50);
+});
+test('game engines are recognised from file names', () => {
+  const { detectEngine } = require('../src/mcp-handlers');
+  assert.strictEqual(detectEngine(['lib/arm64-v8a/libunity.so', 'lib/arm64-v8a/libil2cpp.so', 'assets/bin/Data/Managed/Metadata/global-metadata.dat']).engine, 'Unity (IL2CPP)');
+  assert.strictEqual(detectEngine(['lib/arm64-v8a/libunity.so', 'assets/bin/Data/Managed/Assembly-CSharp.dll']).engine, 'Unity (Mono)');
+  assert.strictEqual(detectEngine(['lib/arm64-v8a/libUnreal.so', 'obb/main.12.com.x.obb']).engine, 'Unreal Engine');
+  assert.strictEqual(detectEngine(['obb/pakchunk0-Android_ASTC.pak']).engine, 'Unreal Engine');
+  assert.strictEqual(detectEngine(['lib/arm64-v8a/libgodot_android.so', 'assets/game.pck']).engine, 'Godot');
+  assert.strictEqual(detectEngine(['lib/arm64-v8a/libflutter.so', 'lib/arm64-v8a/libapp.so']).engine, 'Flutter');
+  assert.strictEqual(detectEngine(['lib/x86/libyoyo.so', 'assets/game.droid']).engine, 'GameMaker');
+  assert.match(detectEngine(['classes.dex', 'res/layout/main.xml']).engine, /Native Android/);
+});
+test('APK contents are summarised (folders, libraries, biggest files)', () => {
+  const { summariseZip } = require('../src/mcp-handlers');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'droid-sum-'));
+  const f = path.join(dir, 'g.apk');
+  fs.writeFileSync(f, makeZip([{ name: 'AndroidManifest.xml', data: 'x' }, { name: 'assets/bin/Data/data.unity3d', data: Buffer.alloc(5000) }, { name: 'assets/bin/Data/level0', data: Buffer.alloc(300) }, { name: 'lib/arm64-v8a/libunity.so', data: 'elf' }, { name: 'lib/arm64-v8a/libil2cpp.so', data: 'elf' }, { name: 'lib/armeabi-v7a/libil2cpp.so', data: 'elf' }]));
+  const s = summariseZip(f, 3);
+  assert.strictEqual(s.files, 6);
+  assert.deepStrictEqual(Object.keys(s.nativeLibraries).sort(), ['arm64-v8a', 'armeabi-v7a']);
+  assert.strictEqual(s.biggest[0].path, 'assets/bin/Data/data.unity3d');
+  assert.strictEqual(s.topFolders[0].path, 'assets/');
+  assert.strictEqual(s.biggest.length, 3);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+test('MCP server: lists tools and forwards calls to the running app over the bridge', async () => {
+  const http = require('http'); const { spawn } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'droid-mcp-'));
+  const calls = [];
+  const srv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
+    if (req.headers.authorization !== 'Bearer secret') { res.writeHead(401); return res.end('{}'); }
+    const m = JSON.parse(b); calls.push([req.url, m]);
+    res.end(JSON.stringify(req.url === '/call' ? { content: [{ type: 'text', text: `ran ${m.name} ${JSON.stringify(m.args)}` }] } : { ok: true }));
+  }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const bridge = path.join(dir, 'bridge.json');
+  fs.writeFileSync(bridge, JSON.stringify({ port: srv.address().port, token: 'secret', pid: process.pid }));
+  const p = spawn(process.execPath, [path.join(__dirname, '..', 'mcp', 'droid-mcp.js')], { env: { ...process.env, DROID_BRIDGE: bridge } });
+  let out = ''; const waitFor = (id) => new Promise((res) => { const t = () => { const l = out.split('\n').find((x) => x.includes(`"id":${id},`)); if (l) res(JSON.parse(l)); else setTimeout(t, 20); }; t(); });
+  p.stdout.on('data', (d) => (out += d));
+  const send = (m) => p.stdin.write(JSON.stringify(m) + '\n');
+  send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code' } } });
+  const init = await waitFor(1);
+  assert.strictEqual(init.result.serverInfo.name, 'droid');
+  send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  const list = await waitFor(2);
+  assert.strictEqual(list.result.tools.length, require('../mcp/tools').TOOLS.length);
+  send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'tap', arguments: { text: 'Play' } } });
+  const r = await waitFor(3);
+  assert.strictEqual(r.result.content[0].text, 'ran tap {"text":"Play"}');
+  assert.strictEqual(calls.find((c) => c[0] === '/call')[1].client, 'claude-code');
+  send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'format_disk', arguments: {} } });
+  assert.ok((await waitFor(4)).error, 'unknown tools are refused');
+  fs.writeFileSync(bridge, JSON.stringify({ port: srv.address().port, token: 'wrong', pid: process.pid }));
+  send({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'screenshot', arguments: {} } });
+  const bad = await waitFor(5);
+  assert.ok(bad.result.isError && /refused|Couldn/.test(bad.result.content[0].text));
+  p.kill(); srv.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // ───────── full lifecycle against the pretend emulator (gRPC + discovery + adb + stop)
 test('runner: start, boot, stream, install, stop (demo emulator)', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'droid-home-'));

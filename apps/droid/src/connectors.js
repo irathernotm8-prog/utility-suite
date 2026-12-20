@@ -1,0 +1,161 @@
+// Droid — the Claude / Codex plugin: installs Droid's MCP server into the Claude app, Claude Code and Codex, and
+// runs the local bridge the MCP server talks to (127.0.0.1, random port, private token in the app-data folder).
+// (Same design as Droid, Atrium and RO2.)
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { app } = require('electron');
+
+const IS_MAC = process.platform === 'darwin';
+const IS_WIN = process.platform === 'win32';
+let server = null, token = null, port = null, lastHello = 0, clientName = '', clients = {};
+
+const bridgeFile = () => path.join(app.getPath('userData'), 'bridge.json');
+const mcpDir = () => path.join(app.getPath('userData'), 'mcp');
+
+function startBridge(handle, onStatus = () => {}) {
+  token = crypto.randomBytes(24).toString('hex');
+  server = http.createServer((req, res) => {
+    const done = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    if (req.method !== 'POST') return done(405, { error: 'POST only' });
+    if (req.headers.origin) return done(403, { error: 'no browsers' });
+    const given = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer /, '')); const want = Buffer.from(token);
+    if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return done(401, { error: 'bad token' });
+    let body = ''; req.on('data', (c) => { body += c; if (body.length > 20e6) req.destroy(); });
+    req.on('end', async () => {
+      let msg; try { msg = JSON.parse(body || '{}'); } catch { return done(400, { error: 'bad json' }); }
+      const was = connected();
+      lastHello = Date.now(); if (msg.client) { clientName = msg.client; clients[msg.client] = Date.now(); }
+      if (!was) onStatus(status());
+      if (req.url === '/hello') return done(200, { ok: true, app: 'Droid', version: app.getVersion() });
+      if (req.url === '/call') { try { done(200, await handle(msg.name, msg.args || {}, msg.client || clientName)); } catch (e) { done(200, { content: [{ type: 'text', text: 'Error: ' + (e.message || e) }], isError: true }); } return; }
+      done(404, { error: 'not found' });
+    });
+  });
+  server.requestTimeout = 0; server.headersTimeout = 60000;
+  server.listen(0, '127.0.0.1', () => {
+    port = server.address().port;
+    fs.writeFileSync(bridgeFile(), JSON.stringify({ port, token, pid: process.pid, version: app.getVersion() }), { mode: 0o600 });
+    try { fs.chmodSync(bridgeFile(), 0o600); } catch {}
+  });
+  setInterval(() => onStatus(status()), 15000).unref();
+}
+function stopBridge() { try { server && server.close(); } catch {} try { const b = JSON.parse(fs.readFileSync(bridgeFile(), 'utf8')); if (b.pid === process.pid) fs.unlinkSync(bridgeFile()); } catch {} }
+const connected = () => Date.now() - lastHello < 45000;
+const pretty = (n) => (/codex/i.test(n) ? 'Codex' : /claude[-_ ]?code/i.test(n) ? 'Claude Code' : n ? 'Claude' : '');
+const status = () => ({ running: !!port, connected: connected(), client: pretty(clientName), lastSeen: lastHello || null, clients });
+
+// ───────── finding the Claude Code / Codex command-line tools
+function which(name) {
+  const exts = IS_WIN ? ['.cmd', '.exe', '.bat', ''] : [''];
+  const dirs = (process.env.PATH || '').split(path.delimiter).concat(IS_WIN ? [] : [path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin']);
+  for (const d of dirs) for (const e of exts) { const p = path.join(d, name + e); try { if (fs.statSync(p).isFile()) return p; } catch {} }
+  return null;
+}
+const runCli = (bin, args, timeout = 30000) => new Promise((res, rej) => execFile(bin, args, { timeout, windowsHide: true, shell: IS_WIN && /\.(cmd|bat)$/i.test(bin) }, (e, out, err) => (e ? rej(new Error((err || e.message).toString().trim().split('\n').pop())) : res(out))));
+
+// ───────── install the MCP script where the AI apps can always find it (outside the app bundle, survives updates)
+function installScript() {
+  fs.mkdirSync(mcpDir(), { recursive: true });
+  for (const f of ['droid-mcp.js', 'tools.js']) {
+    let src = path.join(__dirname, '..', 'mcp', f);
+    const unpacked = src.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+    if (fs.existsSync(unpacked)) src = unpacked;
+    fs.copyFileSync(src, path.join(mcpDir(), f));
+  }
+}
+function entry() {
+  const launch = app.isPackaged ? [process.execPath, '--hidden'] : [process.execPath, app.getAppPath(), '--hidden'];
+  return { command: process.execPath, args: [path.join(mcpDir(), 'droid-mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', DROID_BRIDGE: bridgeFile(), DROID_LAUNCH: JSON.stringify(launch) } };
+}
+// Every config file the Claude app might read. The Microsoft Store (MSIX) install of Claude doesn't read
+// %APPDATA%\Claude: Windows gives it a private copy under %LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude.
+// Droid writes to each one that exists, so it works with either install (and both, if a PC has both).
+function claudeDesktopConfigs() {
+  if (IS_MAC) return [path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')];
+  const roaming = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json');
+  const pkgs = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Packages');
+  let store = [];
+  try { store = fs.readdirSync(pkgs).filter((d) => /^(Claude|Anthropic)[^\\/]*_[a-z0-9]+$/i.test(d)).map((d) => path.join(pkgs, d, 'LocalCache', 'Roaming', 'Claude', 'claude_desktop_config.json')); } catch {}
+  const list = [...store];
+  if (!store.length || fs.existsSync(path.dirname(roaming))) list.push(roaming); // the regular install (or nothing installed yet)
+  return list;
+}
+const claudeDesktopConfig = () => claudeDesktopConfigs()[0];
+const claudeCodeConfig = () => path.join(os.homedir(), '.claude.json');
+const codexConfig = () => path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml');
+const q = (s) => `"${String(s).replace(/"/g, '\\"')}"`;
+
+function connectorStatus() {
+  const e = entry();
+  const readJsonEntry = (p) => { try { const c = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')); const x = c.mcpServers && c.mcpServers.droid; return { added: !!x, current: !!x && x.args && x.args[0] === e.args[0] }; } catch { return { added: false, current: false }; } };
+  const deskAll = claudeDesktopConfigs().map((p) => ({ p, ...readJsonEntry(p) }));
+  const desk = { added: deskAll.every((x) => x.added), current: deskAll.every((x) => x.current) };
+  const code = readJsonEntry(claudeCodeConfig());
+  const codex = (() => { try { const t = fs.readFileSync(codexConfig(), 'utf8'); const added = /^\s*\[mcp_servers\.("droid"|droid)\]/m.test(t); return { added, current: added && t.includes(JSON.stringify(e.args[0])) }; } catch { return { added: false, current: false }; } })();
+  const claudeCli = which('claude'); const codexCli = which('codex');
+  return {
+    bridge: status(),
+    desktop: { ...desk, installed: deskAll.some((x) => fs.existsSync(path.dirname(x.p))), path: claudeDesktopConfig(), paths: deskAll.map((x) => x.p), store: deskAll.some((x) => /[\\/]Packages[\\/]/.test(x.p)), json: JSON.stringify({ mcpServers: { droid: e } }, null, 2) },
+    code: { ...code, installed: !!claudeCli, cmd: `claude mcp add droid --scope user ${Object.entries(e.env).map(([k, v]) => `-e ${k}=${q(v)}`).join(' ')} -- ${q(e.command)} ${q(e.args[0])}` },
+    codex: { ...codex, installed: !!codexCli || fs.existsSync(path.dirname(codexConfig())), path: codexConfig(), cmd: `codex mcp add droid ${Object.entries(e.env).map(([k, v]) => `--env ${k}=${q(v)}`).join(' ')} -- ${q(e.command)} ${q(e.args[0])}` },
+    entry: e,
+  };
+}
+
+function backup(p) { if (fs.existsSync(p)) fs.copyFileSync(p, p + '.droid-backup'); }
+function connectDesktop() {
+  installScript();
+  for (const p of claudeDesktopConfigs()) {
+    let cfg = {};
+    if (fs.existsSync(p)) { const raw = fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''); try { cfg = raw.trim() ? JSON.parse(raw) : {}; } catch { throw new Error('Claude’s settings file has a formatting problem, so Droid left it alone: ' + p + '. In Claude, open Settings › Developer › Edit Config to fix it, then try again.'); } backup(p); } else fs.mkdirSync(path.dirname(p), { recursive: true });
+    cfg.mcpServers = { ...(cfg.mcpServers || {}), droid: entry() };
+    fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
+  }
+  return connectorStatus();
+}
+// Claude Code keeps user-scope MCP servers in ~/.claude.json. Use its own CLI when installed, else edit the file.
+async function connectCode() {
+  installScript();
+  const e = entry(); const c = which('claude');
+  if (c) {
+    try { await runCli(c, ['mcp', 'remove', 'droid', '--scope', 'user']); } catch {}
+    const args = ['mcp', 'add', 'droid', '--scope', 'user']; for (const [k, v] of Object.entries(e.env)) args.push('-e', `${k}=${v}`); args.push('--', e.command, ...e.args);
+    await runCli(c, args);
+    return connectorStatus();
+  }
+  const p = claudeCodeConfig(); let cfg = {};
+  if (fs.existsSync(p)) { try { cfg = JSON.parse(fs.readFileSync(p, 'utf8')); } catch { throw new Error('~/.claude.json has a formatting problem, so Droid left it alone'); } backup(p); }
+  cfg.mcpServers = { ...(cfg.mcpServers || {}), droid: { type: 'stdio', ...e } };
+  fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
+  return connectorStatus();
+}
+// Codex (CLI, IDE extension and the Codex app) reads ~/.codex/config.toml
+function connectCodex() {
+  installScript();
+  const p = codexConfig(); let raw = '';
+  if (fs.existsSync(p)) { raw = fs.readFileSync(p, 'utf8'); backup(p); } else fs.mkdirSync(path.dirname(p), { recursive: true });
+  const out = []; let skip = false;
+  for (const line of raw.split(/\r?\n/)) { const h = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/.exec(line); if (h) skip = /^mcp_servers\.("droid"|droid)(\.|$)/.test(h[1].replace(/\s+/g, '')); if (!skip) out.push(line); }
+  const e = entry(); const s = (v) => JSON.stringify(v);
+  const block = ['', '# Droid — virtual Android phones (added by Droid)', '[mcp_servers.droid]', `command = ${s(e.command)}`, `args = [${e.args.map(s).join(', ')}]`, 'startup_timeout_sec = 30', 'tool_timeout_sec = 3600', '', '[mcp_servers.droid.env]', ...Object.entries(e.env).map(([k, v]) => `${k} = ${s(v)}`), ''];
+  fs.writeFileSync(p, out.join('\n').trimEnd() + '\n' + block.join('\n'));
+  return connectorStatus();
+}
+function disconnect(which) {
+  if (which === 'desktop' || which === 'code') {
+    for (const p of which === 'desktop' ? claudeDesktopConfigs() : [claudeCodeConfig()]) {
+      try { const cfg = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')); if (cfg.mcpServers && cfg.mcpServers.droid) { backup(p); delete cfg.mcpServers.droid; fs.writeFileSync(p, JSON.stringify(cfg, null, 2)); } } catch {}
+    }
+  } else if (which === 'codex') {
+    const p = codexConfig(); try { const raw = fs.readFileSync(p, 'utf8'); backup(p); const out = []; let skip = false; for (const line of raw.split(/\r?\n/)) { const h = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/.exec(line); if (h) skip = /^mcp_servers\.("droid"|droid)(\.|$)/.test(h[1].replace(/\s+/g, '')); if (!skip && !/^# Droid — virtual Android phones/.test(line)) out.push(line); } fs.writeFileSync(p, out.join('\n')); } catch {}
+  }
+  return connectorStatus();
+}
+function refreshInstalled() { try { const st = connectorStatus(); if (st.desktop.added || st.code.added || st.codex.added) installScript(); } catch {} }
+
+module.exports = { startBridge, stopBridge, status, connectorStatus, connectDesktop, connectCode, connectCodex, disconnect, refreshInstalled, installScript, bridgeFile };

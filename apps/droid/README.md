@@ -23,6 +23,10 @@ Droid runs Google's own Android Emulator (the one inside Android Studio) and wra
   - Search F-Droid (real API, signed builds) and install in one click, with app details and screenshots. Processor-specific builds are picked automatically.
   - Play Store apps: on Google Play devices, open the Play Store on the device; on others, one click installs **Aurora Store** (Play Store apps without a Google account).
   - APKMirror, APKPure, Uptodown and F-Droid open in Droid's built-in browser; any app file you download there lands in the library and (optionally) installs on the chosen device by itself.
+- **AI (0.2)**: Claude and GPT can drive the phones. 29 tools: start/stop/create devices, screenshots, the list of on-screen elements, tap / long press / swipe / type / keys (by coordinates or by an element's text, id or label), open/install/uninstall apps (files, links, F-Droid, the Play Store), app details, **look inside an app or game** (copies its APKs to the computer, summarises what's inside, guesses the engine — Unity, Unreal, Godot, Cocos, GameMaker, Flutter, React Native, Xamarin… — and lists its OBB, external and private data), list/read/copy files both ways, the Android shell (as root on Google APIs / Pure Android devices), logcat and GPS.
+  - **Plugin**: AI › Connect adds Droid to the Claude app, Claude Code and Codex (ChatGPT), so you can ask from there. `mcp/droid-mcp.js` is the stdio server; it talks to the running app over a private local bridge (127.0.0.1, token in the app-data `bridge.json`) and starts Droid in the background if needed.
+  - **AI tab**: chat inside Droid using your Claude Code or ChatGPT (Codex) sign-in, found where they really live (Terminal's PATH, then inside the Claude and ChatGPT apps), or an Anthropic / OpenAI API key (encrypted with the system keychain).
+  - The phone window shows a pill with who's driving it and what it's doing. Files copied off a device go to `~/Downloads/Droid/<device>/<time>/`, never over anything.
 - **App library**: every APK/bundle you've downloaded or dropped, with package and version read from the file, install on any device, show in folder, remove.
 - **Android versions**: what's downloaded and which devices use it, sizes, remove unused versions, emulator and adb versions, update the emulator, hardware-acceleration check, data folder (movable), share an existing Android Studio SDK, clear the download cache.
 
@@ -42,6 +46,9 @@ Droid (Electron)
  │   sources.js    F-Droid search + builds, starter apps, APK sites
  │   location.js   approximate location, place search, simulated movement
  │   devices.js    devices.json + validation; host.js computer limits and acceleration check
+ ├─ mcp-handlers.js  every AI tool, written once (plugin + AI tab); connectors.js the plugin installer + bridge;
+ │                  ai.js Claude Code / Codex sign-ins; llm.js API-key models
+ ├─ mcp/            droid-mcp.js (stdio MCP server) and tools.js (tool list, guide)
  ├─ demo/          a pretend emulator (gRPC) and adb for DROID_DEMO=1 and the tests
  └─ renderer/      index.html (dashboard, builder, apps, library, versions, settings) and device.html (phone window)
 ```
@@ -59,6 +66,8 @@ Droid (Electron)
 | Each device's disk, snapshots | `<data>/avd/droid_<id>.avd` |
 | App library | `<data>/apks` |
 | Screenshots and recordings | `~/Pictures/Droid` |
+| Files the AI copies off a device | `~/Downloads/Droid/<device>/` |
+| AI plugin bridge (port + token) | app-data `bridge.json`; the MCP script is copied to app-data `mcp/` |
 
 `<data>` is the app-data folder unless moved in Android versions › Data folder (useful for an external drive: each Android version is 1–2 GB and each device grows as you use it).
 
@@ -68,7 +77,7 @@ Droid (Electron)
 npm install
 npm start                 # real emulator (downloads it on first device start)
 npm run demo              # DROID_DEMO=1: pretend emulator, no downloads
-npm test                  # 22 Node checks, including a full start/stream/install/stop against the pretend emulator
+npm test                  # 26 Node checks, including a full start/stream/install/stop against the pretend emulator
 ```
 
 End-to-end runs (Linux under Xvfb works too):
@@ -78,5 +87,7 @@ DROID_DEMO=1 DROID_USER_DATA=/tmp/d DROID_E2E=$PWD/test/e2e/shots.js npx electro
 DROID_USER_DATA=/tmp/r DROID_SDK=/path/to/sdk DROID_IMAGE="system-images;android-28;default;x86" \
   DROID_TEST_APK=/path/to/any.apk DROID_E2E=$PWD/test/e2e/real.js npx electron .           # against a real emulator
 ```
+
+`test/e2e/ai.js` drives a real emulator through the real MCP server and the AI tab (same variables as real.js).
 
 `DROID_EMU_ARGS` adds emulator flags (e.g. `-accel off` on a machine without virtualization).

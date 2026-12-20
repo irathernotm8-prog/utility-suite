@@ -1,8 +1,8 @@
 {
   "name": "droid",
   "productName": "Droid",
-  "version": "0.1.2",
-  "description": "Virtual Android phones and tablets on your Mac or PC: build devices from Pixel, Galaxy, tablet or island-style frames, pick the Android version, screen, memory, cores, storage, network and location, run several side by side, drag in APKs and files, and find apps from F-Droid, Google Play or APK sites.",
+  "version": "0.2.0",
+  "description": "Virtual Android phones and tablets on your Mac or PC: build devices from Pixel, Galaxy, tablet or island-style frames, pick the Android version, screen, memory, cores, storage, network and location, run several side by side, drag in APKs and files, and find apps from F-Droid, Google Play or APK sites. Claude and GPT can drive the phones too: look at the screen, tap and type, install apps, and look inside apps and games.",
   "main": "src/main.js",
   "author": "Bilal",
   "license": "UNLICENSED",
@@ -27,14 +27,34 @@
     "appId": "com.bilal.droid",
     "productName": "Droid",
     "copyright": "Personal use",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["src/**/*", "build/icon.png", "package.json", "node_modules/**/*"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "build/icon.png",
+      "mcp/**/*",
+      "node_modules/**/*",
+      "package.json",
+      "src/**/*"
+    ],
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "icon": "build/icon.png",
       "category": "public.app-category.developer-tools",
       "darkModeSupport": true
     },
-    "win": { "target": ["zip"], "icon": "build/icon.png" }
+    "win": {
+      "target": [
+        "zip"
+      ],
+      "icon": "build/icon.png"
+    },
+    "asarUnpack": [
+      "mcp/**/*"
+    ]
   }
 }

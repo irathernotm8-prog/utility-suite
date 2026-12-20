@@ -33,6 +33,50 @@ Pull before starting work. Stay inside `apps/droid`; `tools/`, `suite.json` and 
   6. **Sharpness and size (0.1.1)**: the phone window is fixed-size. `layout()` in `renderer/device.js` draws the screen so one screen pixel shows exactly `V.n` device pixels (`STEPS`), on whole pixels, and asks the emulator for full-resolution frames, which WebGL2 shrinks once with mipmaps. If big devices (1440p, tablets) feel heavy, request frames at `2 × canvas` size instead of full resolution there.
   7. **Clicks (0.1.1)**: nothing with `-webkit-app-region: drag` may overlap the screen canvas: macOS can swallow clicks under a drag region even where a child says no-drag. The window drags by four bezel strips (`#grab`) and the toolbar. Input goes down one ordered `streamInputEvent` stream (unary calls could arrive out of order and lose taps); errors surface as a toast instead of failing silently.
 
+## 0.2.0: AI plugin for Claude and GPT
+
+Claude and GPT can drive the phones: start them, look at the screen, tap and type, install apps, and look inside apps and games. It follows the suite's plugin pattern (Bench, Atrium, RO2).
+
+- **Tools** are listed once in `mcp/tools.js` (29 tools + `GUIDE`) and written once in `src/mcp-handlers.js`. The MCP server, the in-app Claude Code / Codex route and the API-key models all use them. Every handler gets a `device` (name or id) or falls back to the focused phone window, then the only running device.
+- **Plugin**: `mcp/droid-mcp.js` (stdio, no dependencies) forwards calls to the running app over `src/connectors.js`'s bridge: 127.0.0.1, random port, token in app-data `bridge.json` (mode 600). If Droid isn't running, the server starts it with `--hidden` (no dashboard). AI › Connect writes the Claude app's config (every copy, MSIX included), Claude Code (`claude mcp add` or `~/.claude.json`) and Codex (`~/.codex/config.toml`), backing each file up first as `*.droid-backup`.
+- **AI tab** (`renderer/ai.js`): uses `src/ai.js` to find Claude Code and Codex where they really are (Terminal's PATH, then inside the Claude app and ChatGPT.app, as Lumen 0.8.1 learned), or Anthropic / OpenAI API keys (`src/llm.js`, encrypted with `safeStorage`).
+- **What the AI sees**:
+  - Screenshots are JPEG, longest side 1024 by default. Each one states the factor from picture pixels to device pixels.
+  - `ui_elements` is uiautomator, so it's empty for games and video.
+  - Coordinates are device pixels as displayed. Handlers map them to the panel's natural orientation (`toNatural`, the same maths as `Frames.toDevice`), and touches go down the ordered input stream.
+- **Game files** (`inspect_app`):
+  - Pulls the base and split APKs and summarises them with `summariseZip`.
+  - Guesses the engine with `detectEngine`, from file-name signatures in `ENGINES`.
+  - Lists OBB, external data and private data, and writes `report.json`.
+  - Everything copied lands in `~/Downloads/Droid/<device>/<what> <time>/`, never over a file.
+- **Root**:
+  - Google APIs and Pure Android images use `adb root` (or `su`). Google Play images can't root.
+  - `/data/app` (APKs) is readable without root.
+  - `root()` caches the mode per serial.
+- **Activity**: every acting tool calls `activity()` → `ai:activity`. The phone window shows a pill ("Claude · tapping "Display"") for 20 s after the last action.
+- **Tested here (Linux, real emulator 37.2, Android 9 x86 under software emulation)**: `test/e2e/ai.js` drives the real `droid-mcp.js` over stdio → bridge → app → emulator. It covers:
+  - start_device;
+  - screenshot scale;
+  - open_app by part of a name;
+  - ui_elements, a tap by text that really opens Settings › Display, and the pill;
+  - back and swipe;
+  - F-Droid install and list_apps;
+  - inspect_app (APKs copied, report, private data via root);
+  - list_files and read_file (text and binary);
+  - copy_from_device, shell and root shell;
+  - logcat and set_location;
+  - a helpful error;
+  - the AI tab against a stand-in Anthropic server (tool calls run, screenshot returned to the model, guide and tools sent);
+  - stop_device.
+
+  `npm test` adds 4 checks: every tool has a handler, engine detection, APK summaries, and the stdio server against a stand-in bridge.
+- **Not yet run on the Mac.** Check these first:
+  1. AI › Connect › Claude app, then quit and reopen Claude. "droid" should appear under the connectors, and Claude should be able to call `list_devices`.
+  2. The AI tab with "Automatic" should find Claude Code inside the Claude app and Codex inside ChatGPT.app.
+  3. `ui_elements` on Android 15/16 arm64.
+  4. `inspect_app` on a Play Store game, to see how it reports a Unity or Unreal title and its OBB.
+- Fixed in 0.2.0: `view:prefs`, `ai:key`, `catalog:images` and `device:start` were handed the IPC event as their optional last argument (the `h()` wrapper appends it). New handlers with optional arguments must check for that, or callers must pass `null`.
+
 ## Rules specific to Droid
 
 - **Windows never run commands.** Everything goes through `window.droid.call(...)` → `ipcMain` handlers in `main.js` → `src/core/*`.
@@ -41,4 +85,5 @@ Pull before starting work. Stay inside `apps/droid`; `tools/`, `suite.json` and 
 - **AVDs are rewritten before every start** from the device record (`writeAvd`), keeping lines the emulator added. Changing a device's Android version deletes its userdata (the old data won't boot).
 - **Pure core modules** (`repo`, `avd`, `catalog`, `devices.normalize`, `emulator.buildArgs`, `apk`) have no Electron imports so `npm test` covers them. Add a check when you change one.
 - If you add an emulator gRPC call, add it to `src/demo/fake-emulator.js` too so the demo and tests keep working. The bundled `src/proto/*.proto` are the emulator's own (Apache 2.0); the installed emulator's copies in `<sdk>/emulator/lib` are preferred when present.
+- AI tools: add a tool to `mcp/tools.js` and `src/mcp-handlers.js` together (`npm test` checks they match); acting tools call `activity()`; never write over a file on the computer; anything destructive (uninstall, delete) only when the user asked.
 - Devices, settings and window positions are JSON in the app-data folder; the app library is `<data>/apks`; captures go to `~/Pictures/Droid`.

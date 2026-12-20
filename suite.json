@@ -176,7 +176,7 @@
     {
       "id": "droid",
       "name": "Droid",
-      "description": "Virtual Android phones and tablets: build Pixel, Galaxy, island-style or tablet devices with your choice of Android version, screen, memory, cores, storage, network and location, run several at once, drag in apps and files, and get apps from F-Droid, Google Play or APK sites.",
+      "description": "Virtual Android phones and tablets: build Pixel, Galaxy, island-style or tablet devices with your choice of Android version, screen, memory, cores, storage, network and location, run several at once, drag in apps and files, and get apps from F-Droid, Google Play or APK sites. Claude and GPT can drive the phones too, and look inside apps and games.",
       "macArch": "arm64",
       "winArch": "x64",
       "exclude": []
