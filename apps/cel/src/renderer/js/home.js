@@ -5,20 +5,20 @@ const Home = (() => {
     const el = $('#v-home'); let list = []; try { list = await call('projects:list'); } catch (e) { toastErr(e); }
     const st = S.settings;
     el.innerHTML = `<div class="home">
-      <div class="home-head"><div><h1>Projects</h1><p class="mut">Each project is a folder of pictures, clips and animations in <span class="link" id="hRoot">${esc((S.info.projectsRoot || '').replace(S.info.home, '~'))}</span>.</p></div><button class="btn primary big" id="hNew" data-icon="plus">New project</button></div>
+      <div class="home-head"><div><h1>Projects</h1><p>Each one is a folder of pictures, clips and animations in <span class="link" id="hRoot">${esc((S.info.projectsRoot || '').replace(S.info.home, '~'))}</span>.</p></div><button class="btn primary big" id="hNew" data-icon="plus">New project</button></div>
       ${!st.hasFalKey || !list.length ? `<div class="start-card"><div class="steps">
         <div class="step ${st.hasFalKey ? 'done' : ''}"><b><i>${st.hasFalKey ? '✓' : '1'}</i>Connect fal.ai</b><span class="hint">One key and one balance for every image and video model. ${st.hasFalKey ? 'Connected.' : '<span class="link" id="hKey">Add your key</span>'}</span></div>
         <div class="step ${list.length ? 'done' : ''}"><b><i>${list.length ? '✓' : '2'}</i>Make a project</b><span class="hint">A character, a game, a set of sprites.</span></div>
         <div class="step"><b><i>3</i>Plug in Claude (optional)</b><span class="hint">Claude Desktop, Claude Code or Codex can make sheets and animations for you.</span></div>
       </div></div>` : ''}
-      <div class="gallery" id="hGrid">${list.map((p) => `<div class="tile" data-id="${p.id}"><div class="th">${p.cover ? `<img src="${p.cover}" loading="lazy">` : `<div style="color:var(--mut)">${icon('layers', 30)}</div>`}</div>
-        <button class="icon-btn" data-more="${p.id}" style="position:absolute;top:8px;right:8px;background:var(--glass)">${icon('dots', 16)}</button>
-        <div class="meta"><b>${esc(p.name)}</b><span>${p.images} picture${p.images === 1 ? '' : 's'} · ${p.animations} animation${p.animations === 1 ? '' : 's'}${p.spent ? ' · ' + money(p.spent) : ''} · ${ago(p.updatedAt)}</span></div></div>`).join('')}
-        <div class="tile" id="hNew2"><div class="th" style="background:var(--panel-2);color:var(--acc)">${icon('plus', 30)}</div><div class="meta"><b>New project</b><span>Start fresh</span></div></div></div>
+      <div class="pgrid" id="hGrid">${list.map((p) => `<div class="pcard" data-id="${p.id}" tabindex="0"><div class="stack"><i></i><i></i><div class="face">${p.cover ? `<img src="${p.cover}" loading="lazy">` : `<span style="color:var(--mut)">${icon('layers', 34)}</span>`}</div></div>
+        <button class="icon-btn more" data-more="${p.id}" title="More">${icon('dots', 16)}</button>
+        <b>${esc(p.name)}</b><span>${p.images} picture${p.images === 1 ? '' : 's'}${p.animations ? `, ${p.animations} animation${p.animations === 1 ? '' : 's'}` : ''}${p.spent ? `, ${money(p.spent)} spent` : ''} · ${ago(p.updatedAt)}</span></div>`).join('')}
+        <div class="pcard new" id="hNew2" tabindex="0"><div class="stack"><div class="face">${icon('plus', 34)}</div></div><b>New project</b><span>A character, a game, a set of sprites</span></div></div>
     </div>`;
     hydrateIcons(el);
     $('#hRoot').onclick = () => call('projects:reveal'); $('#hNew').onclick = $('#hNew2').onclick = newProject; const k = $('#hKey'); if (k) k.onclick = () => Settings.open('fal');
-    $$('#hGrid .tile[data-id]').forEach((t) => (t.onclick = (e) => { if (e.target.closest('[data-more]')) return; openProject(t.dataset.id); }));
+    $$('#hGrid .pcard[data-id]').forEach((t) => (t.onclick = (e) => { if (e.target.closest('[data-more]')) return; openProject(t.dataset.id); }));
     $$('[data-more]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); projectMenu(b, b.dataset.more, list.find((p) => p.id === b.dataset.more)); }));
   }
   function projectMenu(anchor, id, p) {

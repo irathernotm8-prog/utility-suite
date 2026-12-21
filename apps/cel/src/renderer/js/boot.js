@@ -3,15 +3,17 @@
 const VIEWS = { home: () => Home.render(), generate: () => Generate.render(), library: () => Library.render(), sheets: () => Sheets.render(), animate: () => Animate.render(), slicer: () => Slicer.render(), claude: () => Claude.render() };
 function setView(v) {
   if (v !== 'home' && v !== 'claude' && !P()) v = 'home';
-  S.view = v; $$('main > .view').forEach((s) => (s.hidden = s.id !== 'v-' + v)); $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
-  document.body.classList.toggle('noproj', !P() || v === 'home'); try { VIEWS[v](); } catch (e) { console.error(e); toastErr(e); }
+  if (window.Viewer && Viewer.isOpen()) Viewer.close();
+  S.view = v; $$('main > .view').forEach((s) => (s.hidden = s.id !== 'v-' + v)); $$('#rail .rbtn').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  document.body.classList.toggle('noproj', !P()); try { VIEWS[v](); } catch (e) { console.error(e); toastErr(e); }
 }
-function updateTitle() { $('#projName').textContent = P() ? P().name : 'Projects'; document.title = P() ? `${P().name} — Cel` : 'Cel'; }
+function updateTitle() { const p = P(); $('#projName').textContent = p ? p.name : 'Cel'; const n = p ? p.assets.filter((a) => a.kind === 'image').length : 0; $('#projMeta').textContent = p ? `${n} picture${n === 1 ? '' : 's'}${p.animations.length ? `, ${p.animations.length} animation${p.animations.length === 1 ? '' : 's'}` : ''}` : 'your projects'; document.title = p ? `${p.name} — Cel` : 'Cel'; }
+window.addEventListener('project', () => updateTitle());
 function applyTheme() { const t = S.settings.theme; const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; $('#themeBtn').dataset.icon = dark ? 'sun' : 'moon'; hydrateIcons($('#titlebar')); }
 function setBalance(b) {
   S.balance = b; const chip = $('#balanceChip');
   chip.classList.toggle('off', !S.settings.hasFalKey || !b || b.balance == null); chip.classList.toggle('low', !!(b && b.balance != null && b.balance < 2));
-  $('#balanceText').textContent = !S.settings.hasFalKey ? 'Connect fal.ai' : b && b.balance != null ? money(b.balance) : 'fal.ai';
+  $('#balanceText').textContent = !S.settings.hasFalKey ? 'Connect fal.ai' : b && b.balance != null ? `${money(b.balance)} on fal.ai` : 'fal.ai';
 }
 function jobsBadge() { const n = S.jobs.filter((j) => j.status === 'running').length; const b = $('#jobsBtn'); const d = b.querySelector('.jobs-dot'); if (n) { if (d) d.textContent = n; else b.insertAdjacentHTML('beforeend', `<span class="jobs-dot">${n}</span>`); } else if (d) d.remove(); }
 
@@ -19,8 +21,8 @@ function jobsBadge() { const n = S.jobs.filter((j) => j.status === 'running').le
   document.body.classList.add(window.cel.platform === 'darwin' ? 'mac' : window.cel.platform === 'win32' ? 'win' : 'linux');
   [S.info, S.settings, S.cat] = await Promise.all([call('app:info'), call('settings:get'), call('models:list')]);
   applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); hydrateIcons(document);
-  $$('#nav button').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
-  $('#brandBtn').onclick = () => setView('home'); $('#projBtn').onclick = (e) => Home.switcher(e.currentTarget);
+  $$('#rail .rbtn').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+  $('#projBtn').onclick = (e) => Home.switcher(e.currentTarget);
   $('#themeBtn').onclick = async () => { const dark = document.documentElement.dataset.theme === 'dark'; S.settings = await call('settings:set', { theme: dark ? 'light' : 'dark' }); applyTheme(); };
   $('#settingsBtn').onclick = () => Settings.open(); $('#jobsBtn').onclick = (e) => Pickers.jobsMenu(e.currentTarget);
   $('#balanceChip').onclick = () => Settings.open(S.settings.hasFalKey ? 'fal' : 'fal');

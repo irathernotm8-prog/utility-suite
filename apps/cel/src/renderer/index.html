@@ -2,31 +2,31 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' cel:; img-src 'self' cel: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' cel: 'wasm-unsafe-eval'; connect-src 'self' cel: data: blob:; media-src 'self' cel: blob: data:; worker-src 'self' blob: cel:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' cel:; img-src 'self' cel: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' cel: 'wasm-unsafe-eval'; connect-src 'self' cel: data: blob:; media-src 'self' cel: blob: data:; worker-src 'self' blob: cel:; font-src 'self' cel:">
   <title>Cel</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body class="noproj">
   <header id="titlebar">
-    <div class="tb-left">
-      <div class="brand" id="brandBtn"><i></i>Cel</div>
-      <button id="projBtn" class="proj-btn" title="Projects"><span id="projName">Project</span><svg class="ic" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
-    </div>
-    <nav class="nav" id="nav">
-      <button data-view="generate" data-icon="sparkle">Generate</button>
-      <button data-view="library" data-icon="grid">Library</button>
-      <button data-view="sheets" data-icon="person">Characters</button>
-      <button data-view="animate" data-icon="film">Animate</button>
-      <button data-view="slicer" data-icon="scissors">Slicer</button>
-      <button data-view="claude" data-icon="plug">Claude<span id="aiDot" class="tab-dot"></span></button>
-    </nav>
+    <button id="projBtn" class="proj-btn" title="Projects"><b id="projName">Cel</b><span id="projMeta"></span><svg class="ic" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
     <div class="tb-right">
-      <button id="balanceChip" class="chip off" title="fal.ai balance — click for spending and top-up"><span class="dot"></span><span id="balanceText">fal.ai</span></button>
+      <button id="balanceChip" class="chip off" title="fal.ai balance, spending and top-up"><span class="dot"></span><span id="balanceText">fal.ai</span></button>
       <button id="jobsBtn" class="tb-btn" title="Jobs" data-icon="clock"></button>
       <button id="themeBtn" class="tb-btn" title="Light / dark" data-icon="moon"></button>
-      <button id="settingsBtn" class="tb-btn" title="Settings" data-icon="gear"></button>
+      <button id="settingsBtn" class="tb-btn" title="Settings (⌘,)" data-icon="gear"></button>
     </div>
   </header>
+  <nav id="rail">
+    <div class="pegs" aria-hidden="true"><i></i><i></i><i></i></div>
+    <button class="rbtn" data-view="home" title="Projects (⌘O)" data-icon="layers">Projects</button>
+    <button class="rbtn" data-view="generate" data-proj title="Generate (⌘1)" data-icon="sparkle">Generate</button>
+    <button class="rbtn" data-view="library" data-proj title="Library (⌘2)" data-icon="grid">Library</button>
+    <button class="rbtn" data-view="sheets" data-proj title="Characters (⌘3)" data-icon="person">Characters</button>
+    <button class="rbtn" data-view="animate" data-proj title="Animate (⌘4)" data-icon="film">Animate</button>
+    <button class="rbtn" data-view="slicer" data-proj title="Slicer (⌘5)" data-icon="scissors">Slicer</button>
+    <div class="rail-fill"></div>
+    <button class="rbtn" data-view="claude" title="Claude (⌘6)" data-icon="plug">Claude<span id="aiDot" class="dot"></span></button>
+  </nav>
 
   <main>
     <section class="view" id="v-home"></section>
@@ -45,6 +45,8 @@
   <script src="js/icons.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/helper.js"></script>
+  <script src="js/grid.js"></script>
+  <script src="js/viewer.js"></script>
   <script src="js/player.js"></script>
   <script src="js/pickers.js"></script>
   <script src="js/home.js"></script>

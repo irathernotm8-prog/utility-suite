@@ -258,7 +258,7 @@ h('ask:stop', () => { if (asking) asking.abort(); asking = null; return true; })
 
 // ───────────────────────── cel:// — the app's files, project files, cut-out models (cross-origin isolated so WASM can use every core)
 const RENDERER = path.join(__dirname);
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.m4v': 'video/mp4', '.onnx': 'application/octet-stream' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.m4v': 'video/mp4', '.onnx': 'application/octet-stream', '.woff2': 'font/woff2' };
 function serveFile(file, roots, range) {
   const r = path.resolve(file); if (!roots.some((root) => r.startsWith(path.resolve(root) + path.sep))) return new Response('Forbidden', { status: 403 });
   let st; try { st = fs.statSync(r); } catch { return new Response('Not found', { status: 404 }); } if (st.isDirectory()) return new Response('Not found', { status: 404 });

@@ -63,6 +63,32 @@ Built and tested on Linux (Electron 44.7.0 under Xvfb, CPU only).
 6. **Plugin install.** This works the same way as Easel (Claude Desktop config, `claude mcp add`, Codex `config.toml`).
 7. **Title bar.** Mac uses `hiddenInset` with 84 px of left padding. Windows uses `titleBarOverlay` with 150 px of right padding.
 
+## 0.2.0: new look (the light table), the viewer, filters by source, new icon
+
+- **Look**: the animator's light table.
+  - The desk is ink (`--ink`), panels are acetate (`--acetate*`), and the stage where the work sits has a lamp glow. The light theme is animation paper with a blue-pencil grid (`--stage-bg`).
+  - Blue pencil (`--blue`) is for everything you act on. Red pencil (`--red`) is only for selection, keys, slicer cuts and warnings.
+  - Bricolage Grotesque is bundled in `src/renderer/fonts` (OFL, about 130 KB) and used for names and numbers. The system font is used for controls. Labels are sentence case.
+  - The old variable names (`--panel`, `--acc`…) still map onto the new ones, so older markup keeps working.
+- **Rail** on the left (`#rail`, with peg-bar marks) instead of top tabs. The title bar shows the project name, its counts, and the balance "$x on fal.ai".
+- **Justified grid** (`js/grid.js`): every picture is shown at its own shape (aspect clamped to 0.3–4), and rows fill the width. Pictures are grouped by day. Jobs show as a "Working on it" group. On a progress tick only the bars update (`Grid.tick`); the grid is redrawn on resize via a `ResizeObserver` throttled with rAF.
+- **Source** (`Grid.source`):
+  - `gen`: generate, edit or video;
+  - `imp`: import;
+  - `made`: cut-outs, pieces cut from sheets, sheets, animations.
+
+  Generate filters by source (it starts on Generated and switches to Imported after an import). Library filters by type and source, with counts.
+- **Viewer** (`js/viewer.js`) replaces the detail drawer.
+  - It shows the whole picture: fit, 100%, zoom at the cursor, drag, double-click, and backgrounds (checkerboard, light table, white, black).
+  - ← → step through the list it was opened from.
+  - The side panel has an editable name, a source badge, the prompt, details and actions.
+  - Clips play, and animations open the player.
+- **Composer** in Generate: a floating panel with the prompt and chips for model, shape (popover), count, background, style, references and More settings (seed, avoid, the model's own fields). `popover()` is in `ui.js`.
+- **Player**: the frame strip is laid out like an exposure sheet (numbered cells; frames left out are marked), plus onion skin (previous frame tinted blue, next frame red).
+- **Projects**: shown as stacks of cels.
+- **Icon**: the light-table disc with a peg bar and a blue/red pencil figure.
+- e2e adds: the viewer fits a 4:1 strip and steps with arrow keys, the composer's shape popover, the Imported filter, equal heights in justified rows, and an import. 48 checks.
+
 ## How it fits together
 
 - **Everything goes through `Pipeline`.** The IPC handlers (`pipe:*`) and the plugin tools (`handle()` in `main.js`) call the same methods. Each long action is a **job** with progress, a Stop that cancels the fal request, a cost, and `by` (you or the plugin's client name). Jobs stream to the window (`jobs` event), and the window reloads the project when one ends.

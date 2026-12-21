@@ -65,7 +65,8 @@ const ICONS = {
   bolt: '<path d="M13 3 5 13h6l-1 8 8-10h-6l1-8Z"/>',
   down2: '<path d="M4 20h16M7 17l3-4 3 2 4-6"/>',
   sheet: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14M15 5v14"/>',
-  chevronRight: '<path d="m9 6 6 6-6 6"/>',
+  chevronRight: '<path d="m9 6 6 6-6 6"/>', chevronLeft: '<path d="m15 6-6 6 6 6"/>', chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  aspect: '<rect x="3.5" y="6.5" width="17" height="11" rx="2"/>', stack: '<rect x="7" y="3.5" width="13" height="13" rx="2"/><path d="M4 7.5v10a2.5 2.5 0 0 0 2.5 2.5h10"/>', palette: '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.7-.8 1.4-1.7-.4-1.1.4-2.3 1.6-2.3h1.7a3.8 3.8 0 0 0 3.8-3.8C20.5 7.6 16.7 3.5 12 3.5Z"/><circle cx="7.8" cy="11" r="1"/><circle cx="10.5" cy="7.4" r="1"/><circle cx="15" cy="7.6" r="1"/>', bg: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 12h17M12 3.5v17" stroke-dasharray="2 2.5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5Z"/>',
 };

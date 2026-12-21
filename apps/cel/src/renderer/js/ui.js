@@ -80,3 +80,15 @@ function dropImport(el, onDone) {
   el.addEventListener('dragleave', () => el.classList.remove('drop-on'));
   el.addEventListener('drop', async (e) => { e.preventDefault(); el.classList.remove('drop-on'); const paths = [...e.dataTransfer.files].map((f) => window.cel.pathFor(f)).filter(Boolean); if (!paths.length || !P()) return; try { const r = await call('pipe:import', { project: P().id, paths }); await reloadProject(); onDone && onDone(r.assets); toast(`Imported ${r.assets.length}`); } catch (er) { toastErr(er); } });
 }
+// popover(anchorEl, html) → a small panel above the anchor (below when there's no room); closes on Esc or a click outside
+function popover(anchor, html) {
+  $$('.pop').forEach((p) => p.close && p.close());
+  const p = document.createElement('div'); p.className = 'pop'; p.innerHTML = html; document.body.appendChild(p); hydrateIcons(p);
+  const r = anchor.getBoundingClientRect(); const h = p.offsetHeight, w = p.offsetWidth;
+  p.style.left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left)) + 'px';
+  p.style.top = (r.top - h - 10 > 12 ? r.top - h - 10 : Math.min(window.innerHeight - h - 12, r.bottom + 10)) + 'px';
+  const out = (e) => { if (!p.contains(e.target) && !anchor.contains(e.target)) p.close(); }; const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); p.close(); } };
+  p.close = () => { p.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); };
+  setTimeout(() => { document.addEventListener('mousedown', out, true); document.addEventListener('keydown', key, true); });
+  return p;
+}

@@ -39,6 +39,7 @@ module.exports = async ({ win, handle, pipe }) => {
   r = await handle('generate_image', { prompt: 'same fox, waving', references: [mira], background: 'white' }, 'Claude Code');
   g = js(r); ok(g && g.made && g.made.length === 1, 'with a reference (edit endpoint)'); const white = g.made[0].id;
 
+  { const I = require('../src/core/img'); const png = require('../src/core/png'); const f = path.join(process.env.CEL_USER_DATA, 'drawn.png'); fs.writeFileSync(f, png.encode(I.create(300, 200, [250, 240, 200, 255]))); r = await handle('import_files', { paths: [f] }); ok(js(r).imported.length === 1, 'import a picture'); }
   console.log('Background');
   r = await handle('remove_background', { assets: [white], method: 'key' }); ok(js(r).made[0].transparent, 'key cut-out');
   r = await handle('remove_background', { assets: [white], method: 'cloud' }); ok(js(r).made && js(r).made.length === 1, 'BiRefNet (cloud)');
@@ -97,18 +98,26 @@ module.exports = async ({ win, handle, pipe }) => {
   await run(`reloadProject().then(() => setView('generate'))`); await shot('01-generate');
   await run(`setView('library')`); await shot('02-library');
   await run(`Library.show(${JSON.stringify(mira)})`); await shot('03-library-detail');
+  const strip = pipe.project().data.assets.find((a) => /walk strip/.test(a.name));
+  await run(`Viewer.open(${JSON.stringify(strip.id)}, pictures().map((a) => a.id))`); await wait(600); await shot('03b-viewer-wide');
+  const fits = await run(`(() => { const r = document.querySelector('.vimg').getBoundingClientRect(), s = document.querySelector('.vstage').getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1 && r.top >= s.top - 1 && r.bottom <= s.bottom + 1 && r.width > s.width * 0.6; })()`); ok(fits, 'the viewer shows the whole wide picture');
+  await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))`); await wait(300); const moved = await run(`document.querySelector('#vName').value`); ok(moved && moved !== strip.name, 'arrow key goes to the next picture');
+  await run(`Viewer.close(); setView('generate'); document.querySelector('#gAspC').click()`); await wait(400); await shot('03c-composer-shape');
+  await run(`document.querySelector('.pop').close(); setView('library'); document.querySelector('#lF [data-seg="src"] [data-v="imp"]').click()`); await wait(300);
+  const imp = await run(`document.querySelectorAll('#lGal .jt[data-id]').length`); const want = pipe.project().data.assets.filter((a) => a.source && a.source.type === 'import').length; ok(imp === want && want > 0, `Imported filter shows only imported pictures (${imp} of ${want})`); await shot('02b-library-imported');
+  await run(`document.querySelector('#lF [data-seg="src"] [data-v="all"]').click()`);
+  const rows = await run(`(() => { const r = [...document.querySelectorAll('#lGal .jrow')].slice(0, 3); return r.every((row) => { const t = [...row.children]; const h = t.map((x) => x.offsetHeight); return Math.max(...h) - Math.min(...h) <= 1; }); })()`); ok(rows, 'justified rows: tiles in a row share a height');
   await run(`setView('sheets')`); await shot('04-characters');
   await run(`Animate.show(${JSON.stringify(vidAnim)})`); await shot('05-animate');
   await run(`Slicer.show(${JSON.stringify(sheetPic.id)})`); await wait(800); await shot('06-slicer');
   const boxes = await run(`document.querySelectorAll('#zStage .box').length`); ok(boxes === 4, `slicer preview draws 4 boxes (${boxes})`);
   await run(`Slicer.show(${JSON.stringify(clip.id)})`); await shot('07-slicer-clip');
   await run(`setView('claude')`); await shot('08-claude');
-  await run(`setView('generate'); void Pickers.pickModel({ kind: 'image', current: 'nano-banana-3' }); 1`); await wait(500); await shot('09-model-picker');
-  await run(`document.querySelector('.sheet-bg').remove(); document.querySelector('#gModel .model-pick').click()`); await wait(400);
+  await run(`setView('generate'); document.querySelector('#gModelC').click(); 1`); await wait(500); await shot('09-model-picker');
   await run(`[...document.querySelectorAll('.model-row')].find((b) => b.dataset.id === 'gpt-image-2.6').click()`); await wait(400);
-  let picked = await run(`document.querySelector('#gModel b').textContent`); ok(picked === 'GPT Image 2.6', `clicking a model picks it (${picked})`);
-  await run(`document.querySelector('#gModel .model-pick').click()`); await wait(400); await run(`[...document.querySelectorAll('.model-row')].find((b) => b.dataset.id === 'nano-banana-3').click()`); await wait(300);
-  picked = await run(`document.querySelector('#gModel b').textContent`); ok(picked === 'Nano Banana 3', 'and back again');
+  let picked = await run(`document.querySelector('#gModelC').textContent.trim().replace(/^\\w\\w/, '')`); ok(picked === 'GPT Image 2.6', `clicking a model picks it (${picked})`);
+  await run(`document.querySelector('#gModelC').click()`); await wait(400); await run(`[...document.querySelectorAll('.model-row')].find((b) => b.dataset.id === 'nano-banana-3').click()`); await wait(300);
+  picked = await run(`document.querySelector('#gModelC').textContent.trim().replace(/^\\w\\w/, '')`); ok(picked === 'Nano Banana 3', 'and back again');
   const got = await run(`(async () => { const p = pickAssets({ title: 'x' }); await new Promise((r) => setTimeout(r, 300)); document.querySelector('.sheet .tile').click(); const r = await p; return r && r.length; })()`); ok(got === 1, 'clicking a picture in the picker picks it');
   await run(`Settings.open('fal')`); await shot('10-settings-fal');
   await run(`document.querySelector('.sheet-bg').remove(); Settings.open('spend')`); await shot('11-settings-spend');
@@ -125,6 +134,6 @@ module.exports = async ({ win, handle, pipe }) => {
   for (let i = 0; i < 40 && pipe.project().data.assets.length === before; i++) await wait(250);
   ok(pipe.project().data.assets.length === before + 1, 'Generate button makes a picture');
   await wait(600); await shot('17-generate-after');
-  const errs = await run(`window.__errors || []`); ok(!errs.length, 'no window errors');
+  const errs = await run(`window.__errors || []`); ok(!errs.length, 'no window errors ' + JSON.stringify(errs).slice(0, 300));
   console.log(`\n${pass} passed, ${fail} failed`); if (fail) process.exitCode = 1;
 };
