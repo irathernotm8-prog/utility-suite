@@ -94,7 +94,9 @@ function aiSide(st) {
       ${row('code', 'Claude Code', p.code.installed ? 'Terminal and editors' : 'Not installed; config is added anyway', p.code, p.code.installed)}
       ${row('codex', 'Codex · ChatGPT', p.codex.installed ? 'Codex app, CLI and IDE' : 'Codex not found', p.codex, p.codex.installed)}
       ${check}
-      <div class="row" style="margin-top:10px">${bridge}</div>
+      <div class="ai-ext"><div class="grow"><b>Claude extension</b><span>${p.desktop.extension ? 'Installed in Claude' : 'Claude installs and runs Droid itself. Try this if Claude still doesn’t list Droid.'}</span></div><button class="btn sm" data-ai="ext">${p.desktop.extension ? 'Reinstall' : 'Install'}</button></div>
+      <div class="row" style="margin-top:10px">${bridge}<button class="link-btn" data-ai="diag" style="margin-left:auto">Details</button></div>
+      ${AI.diag ? `<div class="ai-diag"><pre>${esc(AI.diag)}</pre><div class="row"><button class="btn sm" data-ai="copydiag">Copy details</button><button class="link-btn" data-ai="hidediag">Hide</button></div></div>` : ''}
     </div>
     <div class="panel"><h3>Sign-ins on this computer</h3><p>The chat here uses these first. Nothing extra to pay for beyond your plans.</p>
       <div class="ai-conn"><div class="grow"><b>Claude Code</b><span>${st.cli.claude ? esc(`${st.cli.claude.version || 'found'} · ${st.cli.claude.source}`) : 'Not found'}</span></div>${st.cli.claude ? `<span class="pill ok">Ready</span>` : `<button class="btn sm" data-ai="open" data-url="https://claude.com/download">Get</button>`}</div>
@@ -111,6 +113,10 @@ async function aiClick(e) {
   const b = e.target.closest('[data-ai]'); if (!b) return;
   try {
     if (b.dataset.ai === 'on') { b.disabled = true; const r = await call('ai:connect', b.dataset.w); await aiRefresh(); renderAI(); if (r.check && !r.check.ok) toast({ kind: 'bad', title: 'Added, but the plugin didn’t start', text: r.check.error }); else toast({ kind: 'ok', title: 'Droid added', text: b.dataset.w === 'desktop' ? 'Quit the Claude app completely (⌘Q) and open it again to see it.' : 'Start a new session to use it.' }); }
+    if (b.dataset.ai === 'ext') { b.disabled = true; const r = await call('ai:extension'); await aiRefresh(); renderAI(); toast({ kind: 'ok', title: r.opened ? 'Claude is installing Droid' : 'Droid.mcpb is ready', text: r.opened ? 'In Claude, click Install. Then open a new chat; Droid is under the tools (+) menu.' : 'Drag Droid.mcpb onto Claude’s Settings › Extensions page to install it.' }); }
+    if (b.dataset.ai === 'diag') { b.disabled = true; AI.diag = 'Looking…'; renderAI(); const r = await call('ai:diagnose'); AI.diag = r.text; await aiRefresh(); renderAI(); }
+    if (b.dataset.ai === 'copydiag') { await call('ai:copy', AI.diag || ''); toast({ kind: 'ok', title: 'Copied', text: 'Paste it into your chat with Claude.' }); }
+    if (b.dataset.ai === 'hidediag') { AI.diag = null; renderAI(); }
     if (b.dataset.ai === 'verify') { b.disabled = true; await call('ai:verify'); await aiRefresh(); renderAI(); }
     if (b.dataset.ai === 'off') { await call('ai:disconnect', b.dataset.w); await aiRefresh(); renderAI(); }
     if (b.dataset.ai === 'open') call('shell:open', b.dataset.url);

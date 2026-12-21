@@ -779,6 +779,17 @@ function registerIpc() {
   }));
   h('ai:connect', async (which) => { const st = await (which === 'desktop' ? connectors.connectDesktop() : which === 'code' ? connectors.connectCode() : connectors.connectCodex()); lastCheck = await connectors.verify(); return { ...st, check: lastCheck }; });
   h('ai:verify', async () => (lastCheck = await connectors.verify()));
+  h('ai:diagnose', async () => { const r = await connectors.diagnose(); lastCheck = r.check; return r; });
+  h('ai:copy', (text) => { if (typeof text === 'string') clipboard.writeText(text); return true; });
+  // Claude extension: build Droid.mcpb and hand it to Claude, which shows its own Install dialog. The settings-file
+  // entry is removed so Claude doesn't list Droid twice.
+  h('ai:extension', async () => {
+    const file = connectors.buildExtension();
+    try { connectors.disconnect('desktop'); } catch {}
+    const err = await shell.openPath(file);
+    if (err) shell.showItemInFolder(file);
+    return { file, opened: !err, error: err || null };
+  });
   h('ai:disconnect', (which) => connectors.disconnect(which));
   h('ai:key', (prov, key, model) => { if (typeof key === 'string') setKey(prov, key.trim()); if (typeof model === 'string') { settings.aiModels = { ...(settings.aiModels || {}), [prov]: model || undefined }; saveSettings(); } return true; });
   h('ai:provider', (p) => { settings.aiProvider = p; saveSettings(); return p; });

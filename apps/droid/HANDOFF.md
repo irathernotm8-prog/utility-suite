@@ -88,7 +88,7 @@ Claude and GPT can drive the phones: start them, look at the screen, tap and typ
 - AI tools: add a tool to `mcp/tools.js` and `src/mcp-handlers.js` together (`npm test` checks they match); acting tools call `activity()`; never write over a file on the computer; anything destructive (uninstall, delete) only when the user asked.
 - Devices, settings and window positions are JSON in the app-data folder; the app library is `<data>/apks`; captures go to `~/Pictures/Droid`.
 
-## 0.2.1: the plugin actually starts in Claude
+## 0.2.1–0.2.2: the plugin actually starts in Claude
 
 Problem: the AI tab said "Connected" (it only checked that the Claude settings file pointed at Droid), but Claude never listed the plugin. On a Mac the entry ran Droid's own program in Node mode. When Droid runs from its source folder (`npm start` in `~/Downloads/Utility Package/apps/droid`), that program is in `~/Downloads`, a folder macOS doesn't let the Claude app open, so the plugin was refused before it started.
 
@@ -98,3 +98,8 @@ Fix (`src/connectors.js`):
 - An entry now counts as current only if its command, script and bridge file all match; `refreshInstalled()` rewrites stale entries at startup, so updating Droid fixes existing connections without a click.
 - Claude reads its settings only at launch: the toast and tab now say to quit it completely (⌘Q) and reopen.
 - Test: `plugin check: …` (27 tests).
+
+0.2.2 (reported on Windows: still not listed in Claude after 0.2.1):
+- **Claude extension** (`buildExtension()` in connectors.js): the AI tab's "Claude extension › Install" writes `Droid.mcpb` to Droid's app-data folder (manifest 0.2, `server.type: node`, `command: node`, so Claude runs it with its own built-in Node.js; env carries DROID_BRIDGE and DROID_LAUNCH) and opens it, so Claude shows its own Install dialog. The settings-file entry is removed at the same time so Droid isn't listed twice. Independent of which claude_desktop_config.json Claude reads (MSIX/Store vs regular install) and of ELECTRON_RUN_AS_NODE. Validated with `npx @anthropic-ai/mcpb validate`. Zip is written by a small built-in writer (deflate, zlib.crc32).
+- **Details** (`diagnose()`): Droid version/platform, the plugin check, every Claude settings file with its servers and Droid's command (flags a missing program or script), whether the extension is installed, and Claude's own logs (`mcp.log` lines about Droid, `mcp-server-droid.log`) from `~/Library/Logs/Claude` or each Windows Claude `logs` folder. "Copy details" puts it on the clipboard to paste into a chat.
+- Test extended (zip + manifest).

@@ -392,6 +392,12 @@ test('plugin check: starts the plugin the way the AI apps do; avoids Mac-guarded
     const e = c.connectorStatus().entry;
     assert.ok(!e.command.startsWith(path.join(home, 'Downloads')), 'must not run from ~/Downloads: ' + e.command);
     assert.ok(!e.env.ELECTRON_RUN_AS_NODE, 'plain Node needs no ELECTRON_RUN_AS_NODE');
+    // Claude extension package: a valid zip with the manifest and the server
+    const pkg = c.buildExtension(); const buf = fs.readFileSync(pkg);
+    assert.strictEqual(buf.readUInt32LE(0), 0x04034b50);
+    const m = JSON.parse(require('zlib').inflateRawSync(buf.subarray(30 + buf.readUInt16LE(26), 30 + buf.readUInt16LE(26) + buf.readUInt32LE(18))).toString());
+    assert.strictEqual(m.server.mcp_config.command, 'node'); assert.strictEqual(m.tools.length, require('../mcp/tools').TOOLS.length);
+    assert.ok(buf.includes(Buffer.from('server/droid-mcp.js')) && buf.includes(Buffer.from('server/tools.js')));
   } finally {
     Module._load = orig; Object.defineProperty(process, 'platform', { value: prev.platform }); process.execPath = prev.execPath; os.homedir = prev.homedir;
     delete require.cache[file]; fs.rmSync(home, { recursive: true, force: true });

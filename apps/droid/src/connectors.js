@@ -163,7 +163,7 @@ function connectorStatus() {
   const claudeCli = which('claude'); const codexCli = which('codex');
   return {
     bridge: status(),
-    desktop: { ...desk, installed: deskAll.some((x) => fs.existsSync(path.dirname(x.p))), path: claudeDesktopConfig(), paths: deskAll.map((x) => x.p), store: deskAll.some((x) => /[\\/]Packages[\\/]/.test(x.p)), json: JSON.stringify({ mcpServers: { droid: e } }, null, 2) },
+    desktop: { ...desk, extension: extensionDirs().length > 0, installed: deskAll.some((x) => fs.existsSync(path.dirname(x.p))), path: claudeDesktopConfig(), paths: deskAll.map((x) => x.p), store: deskAll.some((x) => /[\\/]Packages[\\/]/.test(x.p)), json: JSON.stringify({ mcpServers: { droid: e } }, null, 2) },
     code: { ...code, installed: !!claudeCli, cmd: `claude mcp add droid --scope user ${Object.entries(e.env).map(([k, v]) => `-e ${k}=${q(v)}`).join(' ')} -- ${q(e.command)} ${q(e.args[0])}` },
     codex: { ...codex, installed: !!codexCli || fs.existsSync(path.dirname(codexConfig())), path: codexConfig(), cmd: `codex mcp add droid ${Object.entries(e.env).map(([k, v]) => `--env ${k}=${q(v)}`).join(' ')} -- ${q(e.command)} ${q(e.args[0])}` },
     entry: e,
@@ -232,4 +232,72 @@ async function refreshInstalled() {
   } catch {}
 }
 
-module.exports = { verify, startBridge, stopBridge, status, connectorStatus, connectDesktop, connectCode, connectCodex, disconnect, refreshInstalled, installScript, bridgeFile };
+// ───────── what's actually happening on this computer (for the AI tab's "Details", and for support)
+function claudeLogDirs() {
+  if (IS_MAC) return [path.join(os.homedir(), 'Library', 'Logs', 'Claude')];
+  return claudeDesktopConfigs().map((p) => path.join(path.dirname(p), 'logs'));
+}
+function tail(file, n, filter) {
+  try { let lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean); if (filter) lines = lines.filter(filter); return lines.slice(-n); } catch { return null; }
+}
+async function diagnose() {
+  const e = entry(); const check = await verify();
+  const out = [`Droid ${app.getVersion()} · ${process.platform} ${process.arch} · ${app.isPackaged ? 'installed' : 'from source'}`, `Program: ${process.execPath}`, `Plugin check: ${check.ok ? 'works, ' + check.tools + ' tools' : 'FAILED: ' + check.error}`, `Command given to AI apps: ${e.command} ${e.args.join(' ')}`, ''];
+  for (const p of claudeDesktopConfigs()) {
+    let line = `Claude settings: ${p}\n  `;
+    if (!fs.existsSync(p)) line += 'file does not exist';
+    else { try { const c = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '')); const names = Object.keys(c.mcpServers || {}); const d = (c.mcpServers || {}).droid; line += `servers: ${names.join(', ') || 'none'}`; if (d) line += `\n  droid → ${d.command} ${(d.args || []).join(' ')}${fs.existsSync(d.command) ? '' : '  (THAT PROGRAM DOES NOT EXIST)'}${d.args && d.args[0] && !fs.existsSync(d.args[0]) ? '  (SCRIPT MISSING)' : ''}`; } catch (x) { line += 'cannot be read: ' + x.message; } }
+    out.push(line);
+  }
+  const ext = extensionDirs().filter((d) => fs.existsSync(d)); if (ext.length) out.push('Droid as a Claude extension: installed (' + ext.join(', ') + ')');
+  out.push('');
+  for (const d of claudeLogDirs()) {
+    const own = tail(path.join(d, 'mcp-server-droid.log'), 25) || tail(path.join(d, 'mcp-server-Droid.log'), 25);
+    const main = tail(path.join(d, 'mcp.log'), 20, (l) => /droid/i.test(l));
+    if (own == null && main == null) { out.push(`Claude logs (${d}): none found`); continue; }
+    out.push(`Claude logs (${d}):`);
+    if (main && main.length) out.push('  mcp.log:', ...main.map((l) => '    ' + l.slice(0, 400)));
+    else if (main) out.push('  mcp.log: Claude has never mentioned Droid. It is not reading this settings file, or it hasn\u2019t been restarted since Droid was added.');
+    if (own) out.push('  mcp-server-droid.log:', ...own.map((l) => '    ' + l.slice(0, 400)));
+  }
+  return { ok: check.ok, text: out.join('\n'), check };
+}
+
+// ───────── Droid as a Claude extension (.mcpb). Claude installs it itself and runs it with its own built-in Node.js,
+// so nothing depends on which settings file Claude reads or on starting Droid's program in Node mode.
+function extensionDirs() {
+  const dirs = claudeDesktopConfigs().map((p) => path.join(path.dirname(p), 'Claude Extensions'));
+  return dirs.map((d) => { try { return fs.readdirSync(d).filter((n) => /droid/i.test(n)).map((n) => path.join(d, n)); } catch { return []; } }).flat();
+}
+function zip(files) { // [{name, data:Buffer}] → Buffer (deflate)
+  const zlib = require('zlib'); const parts = []; const central = []; let off = 0;
+  for (const f of files) {
+    const name = Buffer.from(f.name); const comp = zlib.deflateRawSync(f.data); const crc = zlib.crc32(f.data);
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(8, 8); h.writeUInt32LE(0, 10); h.writeUInt32LE(crc, 14); h.writeUInt32LE(comp.length, 18); h.writeUInt32LE(f.data.length, 22); h.writeUInt16LE(name.length, 26); h.writeUInt16LE(0, 28);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10); c.writeUInt32LE(0, 12); c.writeUInt32LE(crc, 16); c.writeUInt32LE(comp.length, 20); c.writeUInt32LE(f.data.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(off, 42);
+    parts.push(h, name, comp); central.push(c, name); off += 30 + name.length + comp.length;
+  }
+  const cd = Buffer.concat(central); const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  return Buffer.concat([...parts, cd, end]);
+}
+function buildExtension() {
+  const { TOOLS } = require('../mcp/tools');
+  const src = (f) => { const a = path.join(__dirname, '..', 'mcp', f); const u = a.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep); return fs.readFileSync(fs.existsSync(u) ? u : a); };
+  const launch = app.isPackaged ? [process.execPath, '--hidden'] : [process.execPath, app.getAppPath(), '--hidden'];
+  const manifest = {
+    manifest_version: '0.2', name: 'droid', display_name: 'Droid', version: app.getVersion(),
+    description: 'Use your Droid virtual Android phones: see the screen, tap and type, install apps, look inside apps and games.',
+    author: { name: 'Bilal' },
+    server: { type: 'node', entry_point: 'server/droid-mcp.js', mcp_config: { command: 'node', args: ['${__dirname}/server/droid-mcp.js'], env: { DROID_BRIDGE: bridgeFile(), DROID_LAUNCH: JSON.stringify(launch) } } },
+    tools: TOOLS.map((t) => ({ name: t.name, description: String(t.description || '').split('. ')[0].slice(0, 200) })),
+    compatibility: { platforms: ['darwin', 'win32'], runtimes: { node: '>=18.0.0' } },
+  };
+  const icon = path.join(__dirname, '..', 'build', 'icon.png');
+  const files = [{ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) }, { name: 'server/droid-mcp.js', data: src('droid-mcp.js') }, { name: 'server/tools.js', data: src('tools.js') }];
+  if (fs.existsSync(icon)) { files.push({ name: 'icon.png', data: fs.readFileSync(icon) }); manifest.icon = 'icon.png'; files[0].data = Buffer.from(JSON.stringify(manifest, null, 2)); }
+  const out = path.join(app.getPath('userData'), 'Droid.mcpb');
+  fs.writeFileSync(out, zip(files));
+  return out;
+}
+
+module.exports = { diagnose, buildExtension, verify, startBridge, stopBridge, status, connectorStatus, connectDesktop, connectCode, connectCodex, disconnect, refreshInstalled, installScript, bridgeFile };
