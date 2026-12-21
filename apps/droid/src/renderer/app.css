@@ -227,3 +227,7 @@ html.win #head { padding-right: 150px; }
 .ai-conn:first-of-type { border-top: 0; }
 .ai-conn b { display: block; font-size: 13px; } .ai-conn span { display: block; font-size: 11.5px; color: var(--mut); }
 .ai-conn .pill { display: inline-flex; }
+
+.ai-check { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); font-size: 12px; line-height: 1.45; color: var(--mut); }
+.ai-check.ok { color: var(--ok); } .ai-check.bad { color: var(--bad); }
+.ai-check .link-btn { margin-left: 6px; }

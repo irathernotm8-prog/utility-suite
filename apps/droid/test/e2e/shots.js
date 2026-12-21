@@ -42,6 +42,7 @@ module.exports = async (D) => {
     if (step === 'apps') { await js(W, "go('apps')"); await sleep(900); await shot(W, '09-apps'); await js(W, "doSearch('vlc')"); await sleep(3500); await shot(W, '10-apps-search'); await js(W, "S.results=null;S.query='';"); }
     if (step === 'library') { await js(W, "go('library')"); await sleep(900); await shot(W, '11-library'); }
     if (step === 'system') { await js(W, "go('system')"); await sleep(1500); await shot(W, '12-system'); }
+    if (step === 'ai') { await js(W, "go('ai')"); await sleep(900); await js(W, "document.querySelector('[data-ai=\"on\"][data-w=\"desktop\"]').click()"); await sleep(4000); await shot(W, '14-ai-connected'); }
     if (step === 'settings') { await js(W, "go('settings')"); await sleep(700); await shot(W, '13-settings'); }
     if (step === 'device') {
       const devs = D.store.all();

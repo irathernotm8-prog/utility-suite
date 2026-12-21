@@ -377,6 +377,27 @@ test('runner: start, boot, stream, install, stop (demo emulator)', async () => {
   }
 });
 
+test('plugin check: starts the plugin the way the AI apps do; avoids Mac-guarded folders', async () => {
+  const Module = require('module'); const orig = Module._load;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'droid-home-')); const ud = path.join(home, 'ud'); fs.mkdirSync(ud);
+  const prev = { platform: process.platform, execPath: process.execPath, homedir: os.homedir };
+  const fake = path.join(home, 'Downloads', 'Utility Package', 'Electron'); fs.mkdirSync(path.dirname(fake), { recursive: true }); fs.copyFileSync(process.execPath, fake);
+  Module._load = function (r, ...a) { if (r === 'electron') return { app: { getPath: () => ud, getAppPath: () => path.dirname(fake), getVersion: () => '0', isPackaged: false } }; return orig.call(this, r, ...a); };
+  const file = require.resolve('../src/connectors.js');
+  try {
+    delete require.cache[file]; let c = require(file); c.installScript();
+    const r = await c.verify(); assert.ok(r.ok, r.error); assert.strictEqual(r.tools, require('../mcp/tools').TOOLS.length);
+    Object.defineProperty(process, 'platform', { value: 'darwin' }); process.execPath = fake; os.homedir = () => home;
+    delete require.cache[file]; c = require(file);
+    const e = c.connectorStatus().entry;
+    assert.ok(!e.command.startsWith(path.join(home, 'Downloads')), 'must not run from ~/Downloads: ' + e.command);
+    assert.ok(!e.env.ELECTRON_RUN_AS_NODE, 'plain Node needs no ELECTRON_RUN_AS_NODE');
+  } finally {
+    Module._load = orig; Object.defineProperty(process, 'platform', { value: prev.platform }); process.execPath = prev.execPath; os.homedir = prev.homedir;
+    delete require.cache[file]; fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     n++;

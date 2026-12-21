@@ -27,6 +27,8 @@ function aiWhoOptions(st) {
 
 async function renderAI() {
   if (!AI.status) await aiRefresh();
+  const pl = AI.status && AI.status.plugin;
+  if (pl && !pl.check && !AI.checking && (pl.desktop.added || pl.code.added || pl.codex.added)) { AI.checking = true; call('ai:verify').then(aiRefresh).then(() => { if (S.view === 'ai') renderAI(); }).catch(() => {}); }
   const st = AI.status;
   const running = S.devices.filter((d) => S.states[d.id] === 'running');
   if (!AI.deviceId || !S.devices.some((d) => d.id === AI.deviceId)) AI.deviceId = (running[0] || S.devices[0] || {}).id || null;
@@ -80,13 +82,18 @@ function md(t) {
 }
 function aiSide(st) {
   const p = st.plugin;
-  const row = (key, name, sub, s, ok) => `<div class="ai-conn"><div class="grow"><b>${name}</b><span>${sub}</span></div>${s.added && s.current ? `<span class="pill ok">${icon('check', 12)}Connected</span><button class="icon-btn sm" data-ai="off" data-w="${key}" title="Remove">${icon('close', 14)}</button>` : `<button class="btn sm ${ok ? 'primary' : ''}" data-ai="on" data-w="${key}">${s.added ? 'Update' : 'Connect'}</button>`}</div>`;
-  const bridge = p.bridge.connected ? `<span class="pill ok">${esc(p.bridge.client || 'An AI')} is connected</span>` : '<span class="pill">Waiting for an AI app</span>';
+  const chk = p.check;
+  // "Added" = the AI app's settings point at Droid. "Working" = Droid started the plugin the same way and it answered.
+  const row = (key, name, sub, s, ok) => `<div class="ai-conn"><div class="grow"><b>${name}</b><span>${sub}</span></div>${s.added && s.current ? `<span class="pill ${chk && chk.ok ? 'ok' : chk ? 'bad' : ''}">${chk && chk.ok ? icon('check', 12) + 'Added' : chk ? 'Not working' : 'Added'}</span><button class="icon-btn sm" data-ai="off" data-w="${key}" title="Remove">${icon('close', 14)}</button>` : `<button class="btn sm ${ok ? 'primary' : ''}" data-ai="on" data-w="${key}">${s.added ? 'Fix' : 'Connect'}</button>`}</div>`;
+  const anyAdded = p.desktop.added || p.code.added || p.codex.added;
+  const check = !anyAdded ? '' : `<div class="ai-check ${chk ? (chk.ok ? 'ok' : 'bad') : ''}">${chk ? (chk.ok ? `${icon('check', 13)} Plugin works: it started and offered ${chk.tools} tools. If your AI app still doesn’t list Droid, quit it completely (${navigator.platform.startsWith('Mac') ? '⌘Q' : 'right-click its tray icon › Quit'}) and open it again.` : `${icon('warning', 13)} ${esc(chk.error || 'The plugin didn’t start.')}`) : 'Checking the plugin…'}<button class="link-btn" data-ai="verify">Check again</button></div>`;
+  const bridge = p.bridge.connected ? `<span class="pill ok">${esc(p.bridge.client || 'An AI')} is using Droid now</span>` : '<span class="pill">No AI app using Droid right now</span>';
   return `
     <div class="panel"><h3>Use Droid from your AI apps</h3><p>Adds Droid as a plugin, so you can ask from the Claude app, Claude Code or Codex (ChatGPT) and they drive the phones here.</p>
       ${row('desktop', 'Claude app', p.desktop.installed ? 'Restart Claude afterwards' : 'Claude app not found', p.desktop, p.desktop.installed)}
       ${row('code', 'Claude Code', p.code.installed ? 'Terminal and editors' : 'Not installed; config is added anyway', p.code, p.code.installed)}
       ${row('codex', 'Codex · ChatGPT', p.codex.installed ? 'Codex app, CLI and IDE' : 'Codex not found', p.codex, p.codex.installed)}
+      ${check}
       <div class="row" style="margin-top:10px">${bridge}</div>
     </div>
     <div class="panel"><h3>Sign-ins on this computer</h3><p>The chat here uses these first. Nothing extra to pay for beyond your plans.</p>
@@ -103,7 +110,8 @@ async function aiClick(e) {
   const ex = e.target.closest('[data-ex]'); if (ex) { $('#aiQ').value = AI.draft = ex.dataset.ex; $('#aiQ').focus(); return; }
   const b = e.target.closest('[data-ai]'); if (!b) return;
   try {
-    if (b.dataset.ai === 'on') { b.disabled = true; await call('ai:connect', b.dataset.w); await aiRefresh(); renderAI(); toast({ kind: 'ok', title: 'Droid added', text: b.dataset.w === 'desktop' ? 'Quit and reopen the Claude app to see it.' : 'Start a new session to use it.' }); }
+    if (b.dataset.ai === 'on') { b.disabled = true; const r = await call('ai:connect', b.dataset.w); await aiRefresh(); renderAI(); if (r.check && !r.check.ok) toast({ kind: 'bad', title: 'Added, but the plugin didn’t start', text: r.check.error }); else toast({ kind: 'ok', title: 'Droid added', text: b.dataset.w === 'desktop' ? 'Quit the Claude app completely (⌘Q) and open it again to see it.' : 'Start a new session to use it.' }); }
+    if (b.dataset.ai === 'verify') { b.disabled = true; await call('ai:verify'); await aiRefresh(); renderAI(); }
     if (b.dataset.ai === 'off') { await call('ai:disconnect', b.dataset.w); await aiRefresh(); renderAI(); }
     if (b.dataset.ai === 'open') call('shell:open', b.dataset.url);
     if (b.dataset.ai === 'key') { const k = $(`[data-key="${b.dataset.p}"]`).value; const m = $(`[data-model="${b.dataset.p}"]`).value; await call('ai:key', b.dataset.p, k || null, m); await aiRefresh(); renderAI(); toast({ kind: 'ok', title: 'Saved' }); }

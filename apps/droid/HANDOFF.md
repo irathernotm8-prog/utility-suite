@@ -87,3 +87,14 @@ Claude and GPT can drive the phones: start them, look at the screen, tap and typ
 - If you add an emulator gRPC call, add it to `src/demo/fake-emulator.js` too so the demo and tests keep working. The bundled `src/proto/*.proto` are the emulator's own (Apache 2.0); the installed emulator's copies in `<sdk>/emulator/lib` are preferred when present.
 - AI tools: add a tool to `mcp/tools.js` and `src/mcp-handlers.js` together (`npm test` checks they match); acting tools call `activity()`; never write over a file on the computer; anything destructive (uninstall, delete) only when the user asked.
 - Devices, settings and window positions are JSON in the app-data folder; the app library is `<data>/apks`; captures go to `~/Pictures/Droid`.
+
+## 0.2.1: the plugin actually starts in Claude
+
+Problem: the AI tab said "Connected" (it only checked that the Claude settings file pointed at Droid), but Claude never listed the plugin. On a Mac the entry ran Droid's own program in Node mode. When Droid runs from its source folder (`npm start` in `~/Downloads/Utility Package/apps/droid`), that program is in `~/Downloads`, a folder macOS doesn't let the Claude app open, so the plugin was refused before it started.
+
+Fix (`src/connectors.js`):
+- `runtime()`: if Droid's program sits in a Mac-guarded folder (Downloads, Desktop, Documents, iCloud Drive, other drives), the entry uses Node.js (≥18) if found (PATH, Homebrew, /usr/local, nvm, fnm, Volta) and drops `ELECTRON_RUN_AS_NODE`. If there's no Node, the AI tab says so and points to installing Droid from Utility Hub. Installed copies in /Applications keep using Droid's own program, as before.
+- `verify()`: starts the plugin with the exact command, arguments and settings the AI apps get, sends initialize + tools/list, and reports the result. Runs after every Connect, when the AI tab opens, and on "Check again". The tab shows "Added" plus "Plugin works: … 29 tools" or the actual error, instead of a bare "Connected".
+- An entry now counts as current only if its command, script and bridge file all match; `refreshInstalled()` rewrites stale entries at startup, so updating Droid fixes existing connections without a click.
+- Claude reads its settings only at launch: the toast and tab now say to quit it completely (⌘Q) and reopen.
+- Test: `plugin check: …` (27 tests).

@@ -770,13 +770,15 @@ function registerIpc() {
   h('app:relaunch', () => { app.relaunch(); app.exit(0); });
 
   // AI tab
+  let lastCheck = null;
   h('ai:status', () => ({
-    plugin: connectors.connectorStatus(),
+    plugin: { ...connectors.connectorStatus(), check: lastCheck },
     cli: { claude: ai.cli('claude'), codex: ai.cli('codex') },
     providers: llm.PROVIDERS.filter((p) => ['anthropic', 'openai'].includes(p.id)).map((p) => ({ id: p.id, name: p.name, model: (typeof (settings.aiModels || {})[p.id] === 'string' && settings.aiModels[p.id]) || p.model, keyUrl: p.keyUrl, hasKey: !!keyOf(p.id) })),
     provider: settings.aiProvider || 'auto', busy: !!chats.ctl,
   }));
-  h('ai:connect', (which) => (which === 'desktop' ? connectors.connectDesktop() : which === 'code' ? connectors.connectCode() : connectors.connectCodex()));
+  h('ai:connect', async (which) => { const st = await (which === 'desktop' ? connectors.connectDesktop() : which === 'code' ? connectors.connectCode() : connectors.connectCodex()); lastCheck = await connectors.verify(); return { ...st, check: lastCheck }; });
+  h('ai:verify', async () => (lastCheck = await connectors.verify()));
   h('ai:disconnect', (which) => connectors.disconnect(which));
   h('ai:key', (prov, key, model) => { if (typeof key === 'string') setKey(prov, key.trim()); if (typeof model === 'string') { settings.aiModels = { ...(settings.aiModels || {}), [prov]: model || undefined }; saveSettings(); } return true; });
   h('ai:provider', (p) => { settings.aiProvider = p; saveSettings(); return p; });
