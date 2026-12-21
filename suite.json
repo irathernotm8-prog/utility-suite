@@ -101,7 +101,7 @@
     {
       "id": "kiln",
       "name": "Kiln",
-      "description": "Install, run and create with Stable Diffusion apps \u2014 models, profiles, prompts and a built-in browser.",
+      "description": "Install, run and create with Stable Diffusion apps — models, profiles, prompts and a built-in browser.",
       "macArch": "arm64",
       "winArch": "x64",
       "exclude": [],
@@ -299,7 +299,7 @@
     {
       "id": "mixer",
       "name": "Mixer",
-      "description": "Music studio for you and your AI: compose instrumental tracks with synthesized instruments and drum kits, edit and remix recordings, mix with effects and automation, measure loudness, key and balance, export WAV/MP3 and stems \u2014 with a Claude/Codex plugin.",
+      "description": "Music studio for you and your AI: compose instrumental tracks with synthesized instruments and drum kits, edit and remix recordings, mix with effects and automation, measure loudness, key and balance, export WAV/MP3 and stems — with a Claude/Codex plugin.",
       "macArch": "arm64",
       "winArch": "x64",
       "exclude": []
@@ -307,7 +307,7 @@
     {
       "id": "mural",
       "name": "Mural",
-      "description": "Live wallpapers and desktop widgets for Mac and Windows: animated scenes, GPU shaders, videos and web pages, skies that follow the sun, wallpapers that react to the cursor and clicks, interactive widgets you can arrange or build (with Claude), and a Claude/Codex plugin \u2014 all paused the moment you can't see them.",
+      "description": "Live wallpapers and desktop widgets for Mac and Windows: animated scenes, GPU shaders, videos and web pages, skies that follow the sun, wallpapers that react to the cursor and clicks, interactive widgets you can arrange or build (with Claude), and a Claude/Codex plugin — all paused the moment you can't see them.",
       "macArch": "arm64",
       "winArch": "x64",
       "exclude": [
@@ -333,6 +333,16 @@
         "mac"
       ],
       "exclude": []
+    },
+    {
+      "id": "cel",
+      "name": "Cel",
+      "description": "2D asset studio for you and your AI: pictures from any image model on fal.ai (one key, one balance) or Kiln, any aspect ratio, consistent characters from references, see-through backgrounds; turnaround, expression and pose sheets cut into views; animations from video models or sprite strips; a slicer for sheets and clips; an on-device background remover; exports for Phaser, PixiJS and Godot; and a Claude/Codex plugin.",
+      "macArch": "arm64",
+      "winArch": "x64",
+      "exclude": [
+        "test/e2e-out"
+      ]
     }
   ],
   "updates": {

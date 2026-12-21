@@ -1,0 +1,32 @@
+{
+  "name": "cel",
+  "productName": "Cel",
+  "version": "0.1.0",
+  "description": "Cel: a 2D asset studio for you and your AI. Pictures from any image model on fal.ai (one key, one balance) or the free local model, any aspect ratio, reference pictures for consistent characters, see-through backgrounds; character turnaround, expression and pose sheets cut into views; animations from video models or sprite strips with the loop found and the frames lined up; a slicer for sheets and clips; an on-device background remover; exports for Phaser, PixiJS and Godot; and a Claude/Codex plugin.",
+  "main": "src/main.js",
+  "author": "Bilal",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run.js",
+    "e2e": "node test/e2e-run.js",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win --x64"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.bilal.cel",
+    "productName": "Cel",
+    "copyright": "Personal use",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "mcp/**/*", "build/icon.png", "package.json"],
+    "asarUnpack": ["mcp/**/*"],
+    "mac": { "target": ["dmg", "zip"], "icon": "build/icon.png", "category": "public.app-category.graphics-design", "darkModeSupport": true },
+    "win": { "target": ["zip"], "icon": "build/icon.png" }
+  }
+}

@@ -33,6 +33,7 @@
 | Waypoint | `apps/waypoint` | `docs/handoffs/Waypoint.md` (no native modules; phone hand-off needs Private-network firewall access on Windows) |
 | Bench | `apps/bench` | `docs/handoffs/Bench.md` (MCP plugin for Claude/Codex; ssh2 is pure JS, `.npmrc` omits its optional native parts; downloads Tart at runtime on Apple Silicon) |
 | Cadence | `apps/cadence` | `docs/handoffs/Cadence.md` (MCP plugin for Claude/Codex; no native modules) |
+| Cel | `apps/cel` | `docs/handoffs/Cel.md` (MCP plugin for Claude/Codex; no runtime dependencies, no native modules; onnxruntime-web vendored from RO2 for the on-device cut-out; image and video models on fal.ai with the user's key) |
 | Crate | `apps/crate` | `docs/handoffs/Crate.md` |
 | Datum | `apps/datum` | `docs/handoffs/Datum.md` |
 | Dither | `apps/dither` | `docs/handoffs/Dither.md` (MCP plugin for Claude/Codex; no dependencies at all, no native modules; effect code runs in a sandboxed hidden window; the local model is Kiln's running Stable Diffusion engine) |
