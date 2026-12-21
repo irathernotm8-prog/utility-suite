@@ -1,7 +1,7 @@
 {
   "name": "cel",
   "productName": "Cel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Cel: a 2D asset studio for you and your AI. Pictures from any image model on fal.ai (one key, one balance) or the free local model, any aspect ratio, reference pictures for consistent characters, see-through backgrounds; character turnaround, expression and pose sheets cut into views; animations from video models or sprite strips with the loop found and the frames lined up; a slicer for sheets and clips; an on-device background remover; exports for Phaser, PixiJS and Godot; and a Claude/Codex plugin.",
   "main": "src/main.js",
   "author": "Bilal",

@@ -104,7 +104,12 @@ module.exports = async ({ win, handle, pipe }) => {
   await run(`Slicer.show(${JSON.stringify(clip.id)})`); await shot('07-slicer-clip');
   await run(`setView('claude')`); await shot('08-claude');
   await run(`setView('generate'); void Pickers.pickModel({ kind: 'image', current: 'nano-banana-3' }); 1`); await wait(500); await shot('09-model-picker');
-  await run(`document.querySelector('.sheet-bg').remove()`);
+  await run(`document.querySelector('.sheet-bg').remove(); document.querySelector('#gModel .model-pick').click()`); await wait(400);
+  await run(`[...document.querySelectorAll('.model-row')].find((b) => b.dataset.id === 'gpt-image-2.6').click()`); await wait(400);
+  let picked = await run(`document.querySelector('#gModel b').textContent`); ok(picked === 'GPT Image 2.6', `clicking a model picks it (${picked})`);
+  await run(`document.querySelector('#gModel .model-pick').click()`); await wait(400); await run(`[...document.querySelectorAll('.model-row')].find((b) => b.dataset.id === 'nano-banana-3').click()`); await wait(300);
+  picked = await run(`document.querySelector('#gModel b').textContent`); ok(picked === 'Nano Banana 3', 'and back again');
+  const got = await run(`(async () => { const p = pickAssets({ title: 'x' }); await new Promise((r) => setTimeout(r, 300)); document.querySelector('.sheet .tile').click(); const r = await p; return r && r.length; })()`); ok(got === 1, 'clicking a picture in the picker picks it');
   await run(`Settings.open('fal')`); await shot('10-settings-fal');
   await run(`document.querySelector('.sheet-bg').remove(); Settings.open('spend')`); await shot('11-settings-spend');
   await run(`document.querySelector('.sheet-bg').remove(); Settings.open('models')`); await shot('12-settings-models');
