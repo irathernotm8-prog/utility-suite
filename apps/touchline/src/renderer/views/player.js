@@ -32,16 +32,17 @@
   function overview(P) {
     const s = P.season;
     const recent = P.recent.filter((m) => !m.bench).slice(0, 10);
+    const hasMins = recent.some((m) => m.mins != null), hasRating = recent.some((m) => m.rating);
     const mv = P.marketValues.map((v) => ({ x: v.date.slice(0, 7), y: v.value / 1e6, label: `${UI.money(v.value)} · ${v.team}` }));
     return `<div class="grid side"><div class="grid">
       ${s ? `<div><div class="section-head"><h2>${esc(s.league)} ${esc(s.season)}</h2></div><div class="tiles">${s.stats.map((x) => `<div class="card tile"><small>${esc(x.title)}</small><b>${esc(typeof x.value === 'number' && !Number.isInteger(x.value) ? x.value.toFixed(2) : x.value)}</b></div>`).join('')}</div></div>` : ''}
-      ${recent.length ? `<div class="card" style="overflow:hidden"><div class="card-head"><h3>Recent matches</h3></div><table class="tbl"><thead><tr><th class="l" style="padding-left:16px">Date</th><th class="l">Match</th><th>Min</th><th>G</th><th>A</th><th style="padding-right:16px">Rating</th></tr></thead><tbody>
+      ${recent.length ? `<div class="card" style="overflow:hidden"><div class="card-head"><h3>Recent matches</h3></div><table class="tbl"><thead><tr><th class="l" style="padding-left:16px">Date</th><th class="l">Match</th>${hasMins ? '<th>Min</th>' : ''}<th>G</th><th${hasRating ? '' : ' style="padding-right:16px"'}>A</th>${hasRating ? '<th style="padding-right:16px">Rating</th>' : ''}</tr></thead><tbody>
         ${recent.map((m) => {
           const res = m.hs == null ? '' : (m.home ? `${m.hs}–${m.as}` : `${m.as}–${m.hs}`);
           const w = m.hs == null ? '' : (m.home ? m.hs - m.as : m.as - m.hs) > 0 ? 'W' : (m.hs === m.as ? 'D' : 'L');
           return `<tr data-go="match:${m.id}"><td class="l" style="padding-left:16px">${esc(UI.date(m.kickoff, { day: 'numeric', month: 'short' }))}</td>
             <td class="l"><div class="team-cell">${UI.crest(UI.teamLogo(m.oppId), m.opp)}<span>${m.home ? 'v' : '@'} ${esc(m.opp)} <span class="muted small">· ${esc(m.league)}</span></span>${w ? `<span class="res-chip ${w}">${esc(res)}</span>` : ''}</div></td>
-            <td class="num">${m.mins ?? '—'}'</td><td class="num">${m.goals || ''}${m.goals ? ' ⚽' : ''}</td><td class="num">${m.assists || ''}</td><td style="padding-right:16px">${UI.rating(m.rating)}${m.potm ? ' ★' : ''}</td></tr>`;
+            ${hasMins ? `<td class="num">${m.mins != null ? `${m.mins}'` : '—'}</td>` : ''}<td class="num">${m.goals || ''}${m.goals ? ' ⚽' : ''}</td><td class="num"${hasRating ? '' : ' style="padding-right:16px"'}>${m.assists || ''}</td>${hasRating ? `<td style="padding-right:16px">${UI.rating(m.rating)}${m.potm ? ' ★' : ''}</td>` : ''}</tr>`;
         }).join('')}</tbody></table></div>` : ''}
       ${mv.length > 2 ? `<div class="card"><div class="card-head"><h3>Market value</h3><span class="muted small">€ millions</span></div><div class="chart-wrap">${Charts.line(mv, { height: 200, min: 0, fmt: (v) => `${v}m` })}</div></div>` : ''}
     </div><div class="grid">
@@ -106,7 +107,7 @@
 
   Views.player = {
     async render(el, params, ctx) {
-      const id = Number(params[0]);
+      const id = String(params[0]);
       let tab = params[1] || 'overview';
       let P;
       let entry = null, deep = null, W = undefined;
@@ -117,7 +118,8 @@
       deep = P.deep;
       entry = P.statSeasons[0]?.comps[0]?.entry || null;
 
-      const tabs = [['overview', 'Overview'], ...(P.statSeasons.length ? [['stats', 'Season stats']] : []), ['career', 'Career'], ['trophies', 'Trophies']];
+      const tabs = [['overview', 'Overview'], ...(P.statSeasons.length ? [['stats', 'Season stats']] : []), ['career', 'Career'], ...(P.trophies.length ? [['trophies', 'Trophies']] : [])];
+      if (!tabs.some(([k]) => k === tab)) tab = 'overview';
 
       async function loadWiki() {
         if (W !== undefined) return;
@@ -142,7 +144,7 @@
         } else if (tab === 'career') {
           const c = P.career;
           b.innerHTML = `<div class="grid side"><div>
-              ${careerTable(c.senior, 'Club career') || UI.empty('No club career on FotMob', '', 'shirt')}
+              ${careerTable(c.senior, 'Club career') || UI.empty('No club career listed', '', 'shirt')}
               ${careerTable(c.national, 'International', { national: true })}
               ${c.senior.seasons.length ? clubsList(c.senior.clubs, 'Clubs') : ''}
               ${clubsList(c.youth.clubs, 'Youth')}

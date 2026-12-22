@@ -1,4 +1,4 @@
-// Touchline — quick Node checks on saved FotMob responses (no network).
+// Touchline — quick Node checks on saved FotMob and ESPN responses (no network).
 // Run: npm test
 'use strict';
 const fs = require('fs');
@@ -168,14 +168,103 @@ test('fotmob signing: keys read from FotMob\'s web app, header in the format the
   assert.deepEqual(auth.scriptsIn('<script src="/_next/static/chunks/a.js"></script><script src="/_next/static/chunks/pages/_app-1.js"></script>')[0], '/_next/static/chunks/pages/_app-1.js');
 });
 
-test('legends: bundled Hall of Fame with photos and careers', () => {
-  const L = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'data', 'legends.json'), 'utf8'));
-  assert.ok(L.list.length >= 160);
-  for (const p of L.list) {
-    assert.ok(p.name && p.group, p.name);
-    if (p.photo) assert.ok(fs.existsSync(path.join(__dirname, '..', 'src', 'renderer', p.photo)), p.photo);
+/* ---------- ESPN (main source since 0.3) ---------- */
+const E = require('../src/data/espn');
+const efx = (n) => fx(`espn-${n}.json.gz`);
+
+test('espn ids: e-prefixed teams/players/matches, slug competitions, FotMob numbers left alone', () => {
+  assert.ok(E.isEspnId('e359') && !E.isEspnId('359') && E.isSlug('uefa.europa.conf') && !E.isSlug('47'));
+  assert.equal(E.raw('e359'), '359');
+  assert.equal(E.FOTMOB_TO_ESPN[47], 'eng.1'); assert.equal(E.ESPN_TO_FOTMOB['uefa.champions'], 42);
+  assert.equal(E.seasonLabel(2026), '2026/27'); assert.equal(E.yearOf('2025/26'), 2025);
+});
+
+test('espn catalog and matchday: competitions by slug, matches grouped, kept to the local day', () => {
+  const cat = E.catalogFrom(efx('leagues'));
+  assert.ok(cat.leagues.length > 150);
+  const epl = cat.leagues.find((l) => l.id === 'eng.1');
+  assert.ok(epl && /leaguelogos/.test(epl.logo));
+  const info = new Map(cat.leagues.map((l) => [String(l.espnId), l]));
+  const all = E.dayFrom([efx('scoreboard-day')], '2099-01-01', info);
+  assert.equal(all.leagues.length, 0, 'other days filtered out');
+  const any = efx('scoreboard-day').events[0];
+  const d = new Date(any.date); const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const D = E.dayFrom([efx('scoreboard-day')], day, info);
+  assert.ok(D.leagues.length >= 1);
+  for (const m of D.leagues.flatMap((l) => l.matches)) { assert.match(m.id, /^e\d+$/); assert.match(m.home.id, /^e\d+$/); assert.ok(['pre', 'live', 'post', 'off'].includes(m.state)); }
+});
+
+test('espn match: events, stats groups, lineups placed on the pitch, commentary, venue', () => {
+  const M = E.match(efx('summary'));
+  assert.match(M.id, /^e\d+$/); assert.equal(M.tableLeagueId, 'eng.1');
+  assert.ok(M.events.some((e) => e.kind === 'goal'));
+  assert.ok(M.stats.length >= 3 && M.stats[0].stats.length >= 4);
+  for (const side of ['home', 'away']) {
+    const L = M.lineups[side];
+    assert.equal(L.starters.length, 11);
+    for (const p of L.starters) assert.ok(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1, `${p.name} on the pitch`);
+    const left = L.starters.find((p) => p.pos === 'LB'), right = L.starters.find((p) => p.pos === 'RB');
+    if (left && right) assert.ok(left.x < right.x, 'left back on the left');
   }
-  assert.ok(L.list.filter((p) => p.career.length).length > 150);
+  assert.ok(M.commentary.length > 20);
+  assert.ok(M.venue?.name);
+  assert.deepEqual(M.shots, []);
+});
+
+test('espn league: table with qualification colours, fixtures by week, leaders', () => {
+  const T = E.tableFrom(efx('standings'));
+  assert.equal(T[0].views.all.length, 20);
+  assert.match(T[0].views.all[0].team.id, /^e\d+$/);
+  for (const l of T[0].legend) assert.match(l.color, /^#[0-9A-Fa-f]{6}$/);
+  const F = E.fixturesFrom(efx('season-2026').events, 'eng.1', 'Premier League');
+  assert.ok(F.fixtures.length >= 150 && F.rounds.length >= 10);
+  assert.ok(F.rounds.includes(F.activeRound));
+  const ld = E.leadersFrom(efx('league-stats'));
+  assert.ok(ld.find((x) => x.key === 'goalsLeaders').all.length >= 3);
+});
+
+test('espn team squad and player career', () => {
+  const S = E.squadFrom(efx('roster'));
+  assert.ok(S.find((g) => g.title === 'keepers').members.length >= 2);
+  const P = E.playerFrom(efx('athlete'), efx('athlete-overview'), efx('athlete-stats'), efx('athlete-gamelog'));
+  assert.match(P.id, /^e\d+$/);
+  assert.ok(P.career.senior.seasons.length >= 3);
+  assert.ok(P.career.senior.seasons.some((s) => s.apps > 0 && s.goals > 0), 'career totals filled');
+  assert.ok(P.recent.length && P.recent.every((m) => m.result));
+});
+
+test('follows: FotMob competitions move to ESPN ids and keep the old one', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-store-'));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ following: { leagues: [{ id: 47, name: 'Premier League' }, { id: 252, name: 'HNL' }], teams: [{ id: 8456, name: 'Manchester City' }], players: [] } }));
+  const store = require('../src/store');
+  const s = store.load(dir);
+  assert.deepEqual(s.following.leagues[0], { id: 'eng.1', alt: 47, name: 'Premier League' });
+  assert.equal(s.following.leagues[1].id, 252, 'kept when ESPN lacks it');
+  store.toggleFollow('leagues', { id: 47 });
+  assert.equal(store.get().following.leagues.length, 1, 'unfollow by the old id');
+  return store.migrateFollows(async (kind, name) => (name === 'Manchester City' ? { id: 'e382', name } : null)).then(() => {
+    assert.deepEqual([store.get().following.teams[0].id, store.get().following.teams[0].alt], ['e382', '8456']);
+    store.flush();
+  });
+});
+
+test('fotmob sync pass: cookie lifetime read the way fotmob.com reads it', () => {
+  // fotmob-pass needs Electron; its parser is plain, so load it with a stub
+  const Module = require('module');
+  const orig = Module._load;
+  Module._load = function (req, ...a) { return req === 'electron' ? {} : orig.call(this, req, ...a); };
+  const pass = require('../src/fotmob-pass');
+  Module._load = orig;
+  const issued = 1797000000;
+  assert.equal(pass.expiryOf({ value: `3.${issued}.s.x.y` }), (issued + 7 * 86400) * 1000);
+  assert.equal(pass.expiryOf({ value: `3.${issued}.g.x.y` }), (issued + 86400) * 1000);
+  assert.equal(pass.expiryOf({ value: 'junk' }), null);
+  assert.equal(pass.expiryOf({ value: `3.${issued}.s.x.y`, expirationDate: issued + 3600 }), (issued + 3600) * 1000);
+});
+
+test('http: FotMob API calls stop before the network until synced', async () => {
+  const http = require('../src/data/http');
+  await assert.rejects(http.getJson('https://www.fotmob.com/api/data/matches?date=20261222'), (e) => e.code === 'NEEDS_SYNC');
 });
 
 (async () => {

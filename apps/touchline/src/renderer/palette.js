@@ -1,4 +1,4 @@
-// Touchline — search palette (⌘K): players, teams, competitions and legends.
+// Touchline — search palette (⌘K): players, teams and competitions.
 (() => {
   const { esc } = UI;
   let catalog = null;
@@ -7,7 +7,7 @@
   const open = () => {
     const o = UI.$('#overlay');
     o.innerHTML = `<div class="scrim"><div class="palette">
-      <div class="pin">${icon('search', 18)}<input id="pal-q" placeholder="Search players, teams, competitions, legends" autocomplete="off" spellcheck="false"></div>
+      <div class="pin">${icon('search', 18)}<input id="pal-q" placeholder="Search players, teams, competitions" autocomplete="off" spellcheck="false"></div>
       <div class="results" id="pal-r"></div></div></div>`;
     const input = UI.$('#pal-q');
     const box = UI.$('#pal-r');
@@ -49,12 +49,11 @@
       let r;
       try { r = await UI.api('search', q); } catch (err) { if (my === seq) renderList([['Competitions', local]], "Search needs a connection. Try again when you're online."); return; }
       if (my !== seq) return;
-      const leagueIds = new Set(local.map((l) => Number(l.params[0])));
+      const leagueIds = new Set(local.map((l) => String(l.params[0])));
       renderList([
         ['Players', r.players.slice(0, 8).map((p) => ({ route: 'player', params: [p.id], name: p.name, sub: p.team || (p.coach ? 'Coach' : 'Player'), pic: UI.photo(p.photo, p.name, 'sm') }))],
-        ['Legends', (r.legends || []).map((l) => ({ route: 'legend', params: [l.id], name: l.name, sub: `Hall of Fame · ${l.nationality || ''}`, pic: l.photo ? `<img class="avatar sm" src="${esc(l.photo)}" alt="" style="filter:grayscale(1) sepia(.7)">` : UI.photo(null, l.name, 'sm') }))],
         ['Teams', r.teams.slice(0, 6).map((t) => ({ route: 'team', params: [t.id], name: t.name, sub: t.country, pic: UI.crest(t.logo, t.name) }))],
-        ['Competitions', [...local, ...r.leagues.filter((l) => !leagueIds.has(l.id)).map((l) => ({ route: 'league', params: [l.id], name: l.name, sub: l.country, pic: UI.crest(l.logo, l.name) }))].slice(0, 6)]
+        ['Competitions', [...local, ...r.leagues.filter((l) => !leagueIds.has(String(l.id))).map((l) => ({ route: 'league', params: [l.id], name: l.name, sub: l.country, pic: UI.crest(l.logo, l.name) }))].slice(0, 6)]
       ], `Nothing found for “${q}”.`);
     };
 

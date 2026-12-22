@@ -15,6 +15,7 @@ const data = require('./data');
 const store = require('./store');
 const alerts = require('./alerts');
 const widget = require('./widget');
+const pass = require('./fotmob-pass');
 
 const ICON = path.join(__dirname, '..', 'build', 'icon.png');
 let win = null;
@@ -53,7 +54,7 @@ function applyTheme(theme) {
 /* ---------- IPC ---------- */
 const wrap = (fn) => async (_e, ...args) => {
   try { return { ok: true, data: await fn(...args) }; }
-  catch (err) { return { ok: false, error: err.message || String(err), status: err.status || 0 }; }
+  catch (err) { return { ok: false, error: err.message || String(err), status: err.status || 0, code: err.code || null }; }
 };
 
 function register() {
@@ -74,17 +75,22 @@ function register() {
   ipcMain.handle('widget:open-app', () => { if (!win) createWindow(); win.show(); win.focus(); });
   ipcMain.handle('store:reorder', (_e, kind, ids) => store.reorderFollow(kind, ids));
 
-  ipcMain.handle('data:day', wrap((date, opts = {}) => data.matchDay(date, { ...opts, leagueIds: store.get().following.leagues.map((l) => l.id) })));
+  ipcMain.handle('fotmob:status', () => pass.status());
+  ipcMain.handle('fotmob:sync', () => pass.openSync(win));
+  ipcMain.handle('fotmob:disconnect', async () => { await pass.disconnect(); return pass.status(); });
+
+  ipcMain.handle('data:day', wrap((date, opts = {}) => data.matchDay(date, opts)));
   ipcMain.handle('data:match', wrap((id, opts) => data.match(id, opts)));
   ipcMain.handle('data:catalog', wrap((opts) => data.catalog(opts)));
   ipcMain.handle('data:league', wrap((id, season, opts) => data.league(id, season, opts)));
   ipcMain.handle('data:leaders', wrap((url, opts) => data.leaders(url, opts)));
+  ipcMain.handle('data:league-logos', wrap(() => data.leagueLogos()));
+  ipcMain.handle('data:honours', wrap((slug, opts) => data.honours(slug, opts)));
   ipcMain.handle('data:team', wrap((id, opts) => data.team(id, opts)));
   ipcMain.handle('data:player', wrap((id, opts) => data.player(id, opts)));
   ipcMain.handle('data:player-season', wrap((id, entry, opts) => data.playerSeason(id, entry, opts)));
   ipcMain.handle('data:search', wrap((term) => data.search(term)));
   ipcMain.handle('data:history', wrap((name, birthYear, opts) => data.history(name, birthYear, opts)));
-  ipcMain.handle('data:legends', wrap(() => data.legends()));
   ipcMain.handle('data:status', () => ({ ...data.status }));
   ipcMain.handle('data:cache-info', () => { const a = data.cacheInfo(), b = images.size(); return { bytes: a.bytes + b.bytes, files: a.files + b.files, data: a, images: b }; });
   ipcMain.handle('data:cache-clear', () => { data.clearCache(); images.clear(); return true; });
@@ -107,8 +113,9 @@ function buildMenu() {
       { label: 'Matchday', accelerator: 'CmdOrCtrl+1', click: go('today') },
       { label: 'Competitions', accelerator: 'CmdOrCtrl+2', click: go('leagues') },
       { label: 'Following', accelerator: 'CmdOrCtrl+3', click: go('following') },
-      { label: 'Legends', accelerator: 'CmdOrCtrl+4', click: go('legends') },
-      { label: 'XI Builder', accelerator: 'CmdOrCtrl+5', click: go('builder') },
+      { label: 'XI Builder', accelerator: 'CmdOrCtrl+4', click: go('builder') },
+      { type: 'separator' },
+      { label: 'Sync with FotMob…', click: () => pass.openSync(win) },
       { type: 'separator' },
       { label: 'Live Widget', accelerator: 'CmdOrCtrl+Shift+L', click: () => { send('widget', widget.toggle()); } },
       { type: 'separator' },
@@ -127,7 +134,10 @@ app.on('second-instance', () => { if (!win) createWindow(); else { if (win.isMin
 app.whenReady().then(() => {
   const ud = app.getPath('userData');
   store.load(ud);
-  data.init(ud);
+  pass.init((st) => broadcast('fotmob', st)); // views refresh on the 'fotmob' event
+  require('./data/http').useFotmobSession({ valid: () => pass.status().valid, fetch: pass.fetch, rejected: () => pass.invalidate() });
+  data.init(ud, { fotmobSynced: () => pass.status().valid });
+  store.migrateFollows(data.espnTwin).then((changed) => { if (changed) { broadcast('follows', store.publicState()); alerts.start(openMatch); } }).catch(() => {});
   images.handle(ud);
   applyTheme(store.get().theme);
   nativeTheme.on('updated', () => { if (win && !IS_MAC) try { win.setTitleBarOverlay(chrome(nativeTheme.shouldUseDarkColors)); } catch {} broadcast('theme', nativeTheme.shouldUseDarkColors); });

@@ -1,21 +1,9 @@
 // Touchline — a team: next match, fixtures across every competition, squad,
-// trophies, league finishes by season, managers, and club legends.
+// trophies, league finishes by season and managers (what the source has).
 (() => {
   const { esc } = UI;
   const Views = (window.Views = window.Views || {});
   const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\b(fc|cf|afc|sc|ac|ss|as|club|de|the|football|calcio|1\.)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
-
-  let legendsCache = null;
-  async function clubLegends(team) {
-    if (!legendsCache) legendsCache = await UI.api('legends').catch(() => ({ list: [], clubAliases: {} }));
-    const names = new Set([norm(team.name), norm(team.short)]);
-    for (const [canon, aliases] of Object.entries(legendsCache.clubAliases || {})) {
-      const all = [canon, ...aliases].map(norm);
-      if (all.some((a) => names.has(a))) all.forEach((a) => names.add(a));
-    }
-    names.delete('');
-    return legendsCache.list.filter((p) => p.career.some((c) => names.has(norm(c.club))));
-  }
 
   function nextCard(T) {
     const m = T.next;
@@ -40,7 +28,7 @@
 
   Views.team = {
     async render(el, params, ctx) {
-      const id = Number(params[0]);
+      const id = String(params[0]);
       let tab = params[1] || 'overview';
       let comp = '';
       let T;
@@ -48,10 +36,9 @@
       try { T = await UI.api('team', id, { force: ctx.force }); }
       catch (err) { if (ctx.alive()) el.innerHTML = UI.error(err, 'this team'); return; }
       if (!ctx.alive()) return;
-      const legends = await clubLegends(T).catch(() => []);
-      if (!ctx.alive()) return;
-
-      const tabs = [['overview', 'Overview'], ['matches', 'Matches'], ['squad', 'Squad'], ['history', 'History'], ...(legends.length ? [['legends', `Legends · ${legends.length}`]] : [])];
+      const hasHistory = T.trophies.length || T.ranks.length || T.coaches.length;
+      const tabs = [['overview', 'Overview'], ['matches', 'Matches'], ['squad', 'Squad'], ...(hasHistory ? [['history', 'History']] : [])];
+      if (!tabs.some(([k]) => k === tab)) tab = 'overview';
 
       function hero() {
         const pos = T.tables[0]?.views.all?.find((r) => r.team.id === T.id);
@@ -135,13 +122,9 @@
           ${!T.trophies.length && !T.ranks.length && !T.coaches.length ? UI.empty('No history recorded', '', 'history') : ''}`;
       }
 
-      function legendsTab() {
-        return `<p class="muted" style="margin:0 0 14px">Hall of Fame players who spent part of their career here.</p><div class="legend-grid">${legends.map((p) => Views.legends.card(p, T.name)).join('')}</div>`;
-      }
-
       function body() {
         const b = UI.$('#t-body', el);
-        b.innerHTML = tab === 'overview' ? overview() : tab === 'matches' ? matches() : tab === 'squad' ? squad() : tab === 'history' ? history() : legendsTab();
+        b.innerHTML = tab === 'overview' ? overview() : tab === 'matches' ? matches() : tab === 'squad' ? squad() : history();
         const cc = UI.$('#comp-chips', b);
         if (cc) cc.addEventListener('click', (e) => { const c = e.target.closest('[data-c]'); if (c) { comp = c.dataset.c; body(); } });
       }

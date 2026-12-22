@@ -67,23 +67,23 @@
       function draw() {
         if (!data) return;
         const followed = UI.store.following.leagues || [];
-        const order = new Map(followed.map((l, i) => [Number(l.id), i]));
+        const order = UI.followOrder(followed);
         const mine = UI.myTeamIds();
         let leagues = data.leagues.map((l) => ({ ...l, matches: l.matches.filter((m) => {
           if (liveOnly && m.state !== 'live') return false;
           if (filter && !`${m.home.name} ${m.away.name} ${l.name}`.toLowerCase().includes(filter)) return false;
           return true;
         }) })).filter((l) => l.matches.length);
-        const isMine = (l) => order.has(l.primaryId) || l.matches.some((m) => mine.has(m.home.id) || mine.has(m.away.id));
+        const isMine = (l) => order.has(String(l.primaryId)) || l.matches.some((m) => mine.has(String(m.home.id)) || mine.has(String(m.away.id)));
         leagues.sort((a, b) => {
-          const fa = order.has(a.primaryId) ? order.get(a.primaryId) : 1e4, fb = order.has(b.primaryId) ? order.get(b.primaryId) : 1e4;
+          const fa = order.has(String(a.primaryId)) ? order.get(String(a.primaryId)) : 1e4, fb = order.has(String(b.primaryId)) ? order.get(String(b.primaryId)) : 1e4;
           return fa - fb || a.rank - b.rank || a.name.localeCompare(b.name);
         });
         const shown = scope === 'all' || filter ? leagues : leagues.filter(isMine);
         const hidden = leagues.length - shown.length;
 
         // your teams today
-        const myMatches = data.leagues.flatMap((l) => l.matches.map((m) => ({ ...m, league: l.name }))).filter((m) => mine.has(m.home.id) || mine.has(m.away.id));
+        const myMatches = data.leagues.flatMap((l) => l.matches.map((m) => ({ ...m, league: l.name }))).filter((m) => mine.has(String(m.home.id)) || mine.has(String(m.away.id)));
         UI.$('#mine', el).innerHTML = myMatches.length ? `<div class="my-strip">${myMatches.map((m) => `
           <div class="card my-card" data-go="match:${m.id}">
             <div class="meta">${m.state === 'live' ? '<span class="live-dot"></span>' : icon('star', 12)}<span class="ellipsis">${esc(m.league)}</span><span style="margin-left:auto">${m.state === 'live' ? esc(m.label) : m.state === 'pre' ? esc(UI.time(m.kickoff)) : esc(m.label)}</span></div>
@@ -97,10 +97,10 @@
         } else {
           UI.$('#list', el).innerHTML = notice + shown.map((l) => `
             <section class="card league-block">
-              <div class="card-head" ${l.source === 'espn' ? '' : `data-go="league:${l.primaryId}"`}>
+              <div class="card-head" data-go="league:${l.primaryId}">
                 ${UI.crest(l.logo, l.name)}<h3 class="ellipsis">${esc(l.name)}</h3>
                 ${l.ccode && l.ccode !== 'INT' ? `<span class="ccode">${esc(l.ccode)}</span>` : ''}
-                ${l.source === 'espn' ? '' : `<button class="icon-btn ${UI.following('leagues', l.primaryId) ? 'on' : ''}" data-follow="leagues:${l.primaryId}:${UI.attr(l.name)}" title="Follow">${icon(UI.following('leagues', l.primaryId) ? 'starFill' : 'star', 16)}</button>`}
+                <button class="icon-btn ${UI.following('leagues', l.primaryId) ? 'on' : ''}" data-follow="leagues:${l.primaryId}:${UI.attr(l.name)}" title="Follow">${icon(UI.following('leagues', l.primaryId) ? 'starFill' : 'star', 16)}</button>
               </div>
               ${l.matches.map((m) => UI.matchRow(m, { mine })).join('')}
             </section>`).join('') + (hidden ? `<div style="text-align:center;margin-top:18px"><button class="btn" id="show-all">${icon('plus', 15)}${hidden} more competition${hidden > 1 ? 's' : ''} playing</button></div>` : '');

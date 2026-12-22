@@ -43,7 +43,7 @@
     $('#w-next').onclick = () => setDay(UI.addDays(date, 1));
     $('#w-body').addEventListener('click', (e) => {
       const r = e.target.closest('[data-match]');
-      if (r) { window.tl.widget.openMatch(Number(r.dataset.match)); return; }
+      if (r) { window.tl.widget.openMatch(r.dataset.match); return; }
       const l = e.target.closest('[data-league]');
       if (l) window.tl.widget.openApp();
     });
@@ -103,29 +103,29 @@
     const when = m.state === 'live' ? `<span class="m live"><span class="live-dot"></span>${esc(m.label)}</span>` : m.state === 'post' ? `<span class="m">${esc(m.label || 'FT')}</span>` : m.state === 'off' ? '<span class="m">—</span>' : `<span class="m">${showDate ? esc(UI.date(m.kickoff, { month: 'short', day: 'numeric' })) : ''}</span>`;
     const score = m.state === 'pre' ? `<span class="s pre">${esc(UI.time(m.kickoff))}</span>` : m.state === 'off' ? `<span class="s off">${esc(m.label === 'Postponed' ? 'PPD' : 'Off')}</span>` : `<span class="s ${m.state === 'live' ? 'live' : ''}">${m.home.score ?? 0}–${m.away.score ?? 0}</span>`;
     const name = (t) => esc(t.short || t.name);
-    return `<div class="w-row ${fl ? 'flash' : ''}" ${m.source === 'espn' ? '' : `data-match="${m.id}"`} title="${esc(`${m.home.name} v ${m.away.name}`)}">
+    return `<div class="w-row ${fl ? 'flash' : ''}" data-match="${m.id}" title="${esc(`${m.home.name} v ${m.away.name}`)}">
       ${when}
-      <div class="t h ${hw ? 'won' : ''} ${mine.has(m.home.id) ? 'mine' : ''}">${reds(m.home.red)}<span>${name(m.home)}</span>${UI.crest(m.home.logo, m.home.name)}</div>
+      <div class="t h ${hw ? 'won' : ''} ${mine.has(String(m.home.id)) ? 'mine' : ''}">${reds(m.home.red)}<span>${name(m.home)}</span>${UI.crest(m.home.logo, m.home.name)}</div>
       ${score}
-      <div class="t ${aw ? 'won' : ''} ${mine.has(m.away.id) ? 'mine' : ''}">${UI.crest(m.away.logo, m.away.name)}<span>${name(m.away)}</span>${reds(m.away.red)}</div>
+      <div class="t ${aw ? 'won' : ''} ${mine.has(String(m.away.id)) ? 'mine' : ''}">${UI.crest(m.away.logo, m.away.name)}<span>${name(m.away)}</span>${reds(m.away.red)}</div>
     </div>`;
   }
 
   function draw() {
     if (!data) return;
     const followed = UI.store.following.leagues || [];
-    const order = new Map(followed.map((l, i) => [Number(l.id), i]));
+    const order = UI.followOrder(followed);
     const mine = UI.myTeamIds();
-    const isMine = (m) => mine.has(m.home.id) || mine.has(m.away.id);
+    const isMine = (m) => mine.has(String(m.home.id)) || mine.has(String(m.away.id));
     let leagues = data.leagues.map((l) => ({ ...l, matches: l.matches.filter((m) => {
       if (st.filter === 'mine') return isMine(m);
-      if (!order.has(l.primaryId) && !isMine(m)) return false;
+      if (!order.has(String(l.primaryId)) && !isMine(m)) return false;
       if (st.filter === 'live') return m.state === 'live';
       return true;
     }) })).filter((l) => l.matches.length);
-    leagues.sort((a, b) => (order.get(a.primaryId) ?? 1e4) - (order.get(b.primaryId) ?? 1e4) || a.rank - b.rank);
+    leagues.sort((a, b) => (order.get(String(a.primaryId)) ?? 1e4) - (order.get(String(b.primaryId)) ?? 1e4) || a.rank - b.rank);
 
-    const liveN = data.leagues.flatMap((l) => l.matches).filter((m) => m.state === 'live' && (order.has(m.primaryLeagueId) || isMine(m))).length;
+    const liveN = data.leagues.flatMap((l) => l.matches).filter((m) => m.state === 'live' && (order.has(String(m.primaryLeagueId)) || isMine(m))).length;
     $('#w-live').innerHTML = liveN ? `<span class="live-dot"></span>${liveN} live` : '';
 
     let html = '';
@@ -142,7 +142,7 @@
       if (st.filter === 'mine' && !mine.size) html = '<div class="w-empty"><b>No teams followed</b>Follow a team in Touchline and its matches show here.</div>';
       else if (st.filter === 'mine') { html = `<div class="w-empty"><b>None of your teams play ${date === t ? 'today' : 'this day'}</b></div><div id="w-upnext"></div>`; nextForTeams(mine); }
       else if (st.filter === 'live') {
-        const next = data.leagues.flatMap((l) => l.matches.map((m) => ({ ...m, lg: l }))).filter((m) => m.state === 'pre' && (order.has(m.lg.primaryId) || isMine(m))).sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff)).slice(0, 6);
+        const next = data.leagues.flatMap((l) => l.matches.map((m) => ({ ...m, lg: l }))).filter((m) => m.state === 'pre' && (order.has(String(m.lg.primaryId)) || isMine(m))).sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff)).slice(0, 6);
         html = `<div class="w-empty"><b>Nothing live right now</b>${next.length ? '' : 'No more matches today in your competitions.'}</div>${next.length ? `<div class="w-sub">Next up</div>${next.map((m) => row(m, mine)).join('')}` : ''}`;
       } else html = `<div class="w-empty"><b>No matches ${date === t ? 'today' : 'this day'}</b>${st.filter === 'mine' ? 'None of your teams play.' : 'Nothing in your competitions.'}</div>`;
     }

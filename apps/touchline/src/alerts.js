@@ -21,10 +21,10 @@ async function tick() {
   let next = 10 * 60 * 1000;
   try {
     const s = store.get();
-    const teams = new Set((s.following.teams || []).map((t) => Number(t.id)));
+    const teams = new Set((s.following.teams || []).flatMap((t) => [t.id, t.alt]).filter((x) => x != null).map(String));
     if (s.alerts.enabled && teams.size && Notification.isSupported()) {
       const day = await data.matchDay(null);
-      const mine = day.leagues.flatMap((l) => l.matches).filter((m) => teams.has(m.home.id) || teams.has(m.away.id));
+      const mine = day.leagues.flatMap((l) => l.matches).filter((m) => teams.has(String(m.home.id)) || teams.has(String(m.away.id)));
       for (const m of mine) check(m, s.alerts);
       const soon = mine.some((m) => m.state === 'live' || (m.state === 'pre' && Date.parse(m.kickoff) - Date.now() < 20 * 60 * 1000));
       next = soon ? 60 * 1000 : 10 * 60 * 1000;

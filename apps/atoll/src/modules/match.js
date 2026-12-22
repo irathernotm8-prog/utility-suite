@@ -30,9 +30,10 @@ function abbreviate(name = '') {
 /** The latest goal in a match's events (for "who scored"). */
 function lastGoal(m) { const g = (m?.events || []).filter((e) => e.kind === 'goal'); return g[g.length - 1] || null; }
 
-// The competitions most people look for first (FotMob ids); everything else follows in FotMob's own order.
+// The competitions most people look for first (FotMob ids, then the same ones as ESPN slugs); everything else follows in the source's own order.
 const POPULAR = [42, 47, 87, 54, 55, 53, 73, 10216, 130, 77, 50, 44, 76, 132, 133, 48, 57, 61, 268, 230, 9134, 112, 71, 64];
-const pop = (l) => { const i = POPULAR.indexOf(l.primaryId ?? l.id); return i < 0 ? 999 : i; };
+const POPULAR_ESPN = ['uefa.champions', 'eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'uefa.europa', 'uefa.europa.conf', 'usa.1', 'fifa.world', 'uefa.euro', 'conmebol.america', null, 'eng.fa', 'eng.league_cup', 'eng.2', 'ned.1', 'por.1', 'bra.1', 'mex.1', 'usa.nwsl', 'arg.1', 'tur.1', 'sco.1'];
+const pop = (l) => { const k = l.primaryId ?? l.id; const i = typeof k === 'string' ? POPULAR_ESPN.indexOf(k) : POPULAR.indexOf(k); return i < 0 ? 999 : i; };
 
 /** Rows for the picker: big competitions first, live matches first inside each, trimmed to what the list shows. */
 function pickerRows(day, { limit = 70 } = {}) {
@@ -66,9 +67,14 @@ class MatchWatch extends EventEmitter {
     try {
       let id = null, row = null;
       if (f.mode === 'team') {
+        if (/^\d+$/.test(String(f.team.id)) && this.data.espnTeam) {
+          // followed before 0.3 (FotMob id): switch to the ESPN team of the same name
+          const twin = await this.data.espnTeam(f.team).catch(() => null);
+          if (twin) { f.team = { id: twin.id, name: twin.name, logo: twin.logo || f.team.logo || null }; this.setFollow({ ...f }); }
+        }
         const day = await this.data.day(null);
         this.lastDay = day;
-        for (const l of day.leagues || []) for (const m of l.matches) if (m.home.id === f.team.id || m.away.id === f.team.id) { id = m.id; row = { ...m, leagueName: l.name }; }
+        for (const l of day.leagues || []) for (const m of l.matches) if (String(m.home.id) === String(f.team.id) || String(m.away.id) === String(f.team.id)) { id = m.id; row = { ...m, leagueName: l.name }; }
         if (!id) {
           this.cur = null; this.row = null;
           try {

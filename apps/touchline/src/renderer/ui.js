@@ -19,14 +19,14 @@
   /* ---------- data ---------- */
   UI.api = async (name, ...args) => {
     const r = await window.tl.data[name](...args);
-    if (!r || !r.ok) { const e = new Error(r?.error || 'Could not load'); e.status = r?.status; throw e; }
+    if (!r || !r.ok) { const e = new Error(r?.error || 'Could not load'); e.status = r?.status; e.code = r?.code || null; throw e; }
     return r.data;
   };
 
   /* ---------- images ---------- */
   UI.src = (url) => {
     if (!url) return '';
-    if (document.documentElement.dataset.theme === 'light') url = url.replace('/leaguelogo/dark/', '/leaguelogo/');
+    if (document.documentElement.dataset.theme === 'light') url = url.replace('/leaguelogo/dark/', '/leaguelogo/').replace('/leaguelogos/soccer/500-dark/', '/leaguelogos/soccer/500/');
     return `tl-img://i/?u=${encodeURIComponent(url)}`;
   };
   const initials = (n) => String(n || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
@@ -38,9 +38,12 @@
     ? `<img class="avatar ${cls}" src="${UI.src(url)}" alt="" loading="lazy" data-fb="${esc(initials(name))}">`
     : `<span class="avatar fallback ${cls}" style="display:inline-grid;place-items:center;font-weight:700;color:var(--mute)">${esc(initials(name))}</span>`;
   UI.flag = (ccode) => (ccode ? `<img class="flag" src="${UI.src(`https://images.fotmob.com/image_resources/logo/teamlogo/${String(ccode).toLowerCase()}.png`)}" alt="" loading="lazy" data-fb="">` : '');
-  UI.leagueLogo = (id) => `https://images.fotmob.com/image_resources/logo/leaguelogo/dark/${id}.png`;
-  UI.teamLogo = (id) => `https://images.fotmob.com/image_resources/logo/teamlogo/${id}_small.png`;
-  UI.playerPhoto = (id) => `https://images.fotmob.com/image_resources/playerimages/${id}.png`;
+  // ids: "e123" = ESPN team/player, "eng.1" = ESPN competition, plain number = FotMob
+  UI.isEspn = (id) => /^e\d+$/.test(String(id)) || String(id).includes('.');
+  UI.espnLogos = {};               // slug -> logo, filled at start-up
+  UI.leagueLogo = (id) => (String(id).includes('.') ? UI.espnLogos[id] || null : `https://images.fotmob.com/image_resources/logo/leaguelogo/dark/${id}.png`);
+  UI.teamLogo = (id) => (/^e\d+$/.test(String(id)) ? `https://a.espncdn.com/i/teamlogos/soccer/500/${String(id).slice(1)}.png` : `https://images.fotmob.com/image_resources/logo/teamlogo/${id}_small.png`);
+  UI.playerPhoto = (id) => (/^e\d+$/.test(String(id)) ? `https://a.espncdn.com/i/headshots/soccer/players/full/${String(id).slice(1)}.png` : `https://images.fotmob.com/image_resources/playerimages/${id}.png`);
   // broken images become initials
   document.addEventListener('error', (e) => {
     const im = e.target;
@@ -88,23 +91,31 @@
   UI.rating = (r) => (r ? `<span class="rating" style="background:${UI.ratingColor(r)}">${Number(r).toFixed(1)}</span>` : '');
   UI.ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 
-  /* ---------- trophy art (from Football Hub), by FotMob competition id ---------- */
+  /* ---------- trophy art (from Football Hub), by FotMob id or ESPN slug ---------- */
   const TROPHY = { 47: 'epl', 87: 'laliga', 55: 'seriea', 53: 'ligue1', 54: 'bundesliga', 130: 'mls', 48: 'efl', 57: 'eredivisie',
     71: 'superlig', 61: 'primeiraliga', 42: 'ucl', 73: 'europa', 10216: 'conference', 132: 'facup', 133: 'eflcup', 247: 'communityshield',
     112: 'argentina', 268: 'brazil', 536: 'saudi', 64: 'scotland', 77: 'worldcup', 9806: 'nationsleague', 9807: 'nationsleague', 9808: 'nationsleague', 9809: 'nationsleague' };
-  UI.trophyArt = (leagueId) => (TROPHY[Number(leagueId)] ? `trophies/${TROPHY[Number(leagueId)]}.webp` : null);
+  Object.assign(TROPHY, { 'eng.1': 'epl', 'esp.1': 'laliga', 'ita.1': 'seriea', 'fra.1': 'ligue1', 'ger.1': 'bundesliga', 'usa.1': 'mls', 'eng.2': 'efl', 'ned.1': 'eredivisie',
+    'tur.1': 'superlig', 'por.1': 'primeiraliga', 'uefa.champions': 'ucl', 'uefa.europa': 'europa', 'uefa.europa.conf': 'conference', 'eng.fa': 'facup', 'eng.league_cup': 'eflcup',
+    'eng.charity': 'communityshield', 'arg.1': 'argentina', 'bra.1': 'brazil', 'ksa.1': 'saudi', 'sco.1': 'scotland', 'fifa.world': 'worldcup', 'uefa.nations': 'nationsleague' });
+  UI.trophyArt = (leagueId) => (TROPHY[String(leagueId)] ? `trophies/${TROPHY[String(leagueId)]}.webp` : null);
   UI.trophy = (leagueId, cls = '') => {
     const a = UI.trophyArt(leagueId);
     return a ? `<img class="trophy-art ${cls}" src="${a}" alt="">` : `<span class="trophy-art generic ${cls}">${icon('trophy', 30)}</span>`;
   };
 
   /* ---------- follows ---------- */
-  UI.following = (kind, id) => !!UI.store?.following?.[kind]?.some((x) => Number(x.id) === Number(id));
+  // a follow carries its ESPN id and, from before 0.3, its FotMob id as `alt`
+  const sameId = (x, id) => String(x.id) === String(id) || (x.alt != null && String(x.alt) === String(id));
+  UI.following = (kind, id) => !!UI.store?.following?.[kind]?.some((x) => sameId(x, id));
+  UI.followIds = (kind) => new Set((UI.store?.following?.[kind] || []).flatMap((x) => [x.id, x.alt]).filter((x) => x != null).map(String));
   UI.followBtn = (kind, id, name, extra = '') => {
     const on = UI.following(kind, id);
     return `<button class="btn ${on ? 'following' : ''}" data-follow="${kind}:${id}:${UI.attr(name)}" ${extra}>${icon(on ? 'starFill' : 'star', 15)}${on ? 'Following' : 'Follow'}</button>`;
   };
-  UI.myTeamIds = () => new Set((UI.store?.following?.teams || []).map((t) => Number(t.id)));
+  UI.myTeamIds = () => UI.followIds('teams');
+  /** followed competitions -> position, under both of each one's ids */
+  UI.followOrder = (list) => { const m = new Map(); list.forEach((l, i) => { m.set(String(l.id), i); if (l.alt != null) m.set(String(l.alt), i); }); return m; };
 
   /* ---------- building blocks ---------- */
   UI.scoreChip = (m) => {
@@ -122,15 +133,15 @@
 
   UI.matchRow = (m, { showDate = false, mine = UI.myTeamIds() } = {}) => {
     const hw = m.state === 'post' && m.home.score > m.away.score, aw = m.state === 'post' && m.away.score > m.home.score;
-    const go = m.source === 'espn' ? '' : `data-go="match:${m.id}"`;
+    const go = `data-go="match:${m.id}"`;
     const reds = (n) => (n ? '<i class="red"></i>'.repeat(Math.min(n, 3)) : '');
     const when = m.state === 'live' ? UI.whenCell(m) : showDate ? `<span class="when">${esc(UI.date(m.kickoff, { day: 'numeric', month: 'short' }))}${m.state === 'post' && m.label && m.label !== 'FT' ? ` · ${esc(m.label)}` : ''}</span>` : m.state === 'pre' ? '<span class="when"></span>' : UI.whenCell(m);
     return `<div class="mrow" ${go}>
       ${when}
-      <div class="team home ${hw ? 'won' : ''} ${mine.has(m.home.id) ? 'mine' : ''}">${reds(m.home.red)}<span>${esc(m.home.name)}</span>${UI.crest(m.home.logo, m.home.name)}</div>
+      <div class="team home ${hw ? 'won' : ''} ${mine.has(String(m.home.id)) ? 'mine' : ''}">${reds(m.home.red)}<span>${esc(m.home.name)}</span>${UI.crest(m.home.logo, m.home.name)}</div>
       <div style="text-align:center">${UI.scoreChip(m)}${m.aggregate ? `<div class="agg">agg ${esc(m.aggregate)}</div>` : ''}</div>
-      <div class="team away ${aw ? 'won' : ''} ${mine.has(m.away.id) ? 'mine' : ''}">${UI.crest(m.away.logo, m.away.name)}<span>${esc(m.away.name)}</span>${reds(m.away.red)}</div>
-      <span class="icon-btn fav">${m.source === 'espn' ? '' : icon('chevronRight', 16)}</span>
+      <div class="team away ${aw ? 'won' : ''} ${mine.has(String(m.away.id)) ? 'mine' : ''}">${UI.crest(m.away.logo, m.away.name)}<span>${esc(m.away.name)}</span>${reds(m.away.red)}</div>
+      <span class="icon-btn fav">${icon('chevronRight', 16)}</span>
     </div>`;
   };
 
@@ -154,12 +165,15 @@
   UI.heroLoading = () => `<div class="hero"><div class="skel" style="width:92px;height:92px;border-radius:20px"></div><div style="flex:1"><div class="skel" style="height:30px;width:40%"></div><div class="skel" style="height:16px;width:25%;margin-top:12px"></div></div></div>`;
   UI.empty = (title, sub = '', ic = 'ball') => `<div class="empty">${icon(ic, 34)}<h3>${esc(title)}</h3><div>${esc(sub)}</div></div>`;
   UI.error = (err, what = 'this') => {
+    if (err?.code === 'NEEDS_SYNC') {
+      return `<div class="card">${UI.empty(`${what[0].toUpperCase()}${what.slice(1)} is on FotMob`, 'FotMob only shares its data with a browser that has passed its check. Sync once and Touchline can use FotMob for about a week; everything else comes from ESPN.', 'sync')}<div style="text-align:center;padding-bottom:28px"><button class="btn primary" data-sync>${icon('sync', 15)}Sync with FotMob</button></div></div>`;
+    }
     const offline = !navigator.onLine || /fetch|network|timed out|ENOTFOUND|ECONN|net::|ERR_INTERNET/i.test(err?.message || '');
     return `<div class="card">${UI.empty(offline ? "You're offline" : `Couldn't load ${what}`, offline ? 'Touchline shows anything it has already seen. This page hasn’t been saved yet.' : (err?.message || ''), offline ? 'wifiOff' : 'info')}<div style="text-align:center;padding-bottom:28px"><button class="btn" data-retry>${icon('refresh', 15)}Try again</button></div></div>`;
   };
   UI.staleNotice = (meta) => {
     if (!meta) return '';
-    if (meta.backup) return `<div class="notice">${icon('info', 16)}<span>FotMob isn't answering right now, so this is ${esc(meta.backup)}'s data. Links to matches and players come back when FotMob does.</span></div>`;
+    if (meta.backup) return `<div class="notice">${icon('info', 16)}<span>FotMob isn't answering right now, so this is ${esc(meta.backup)}'s data.</span></div>`;
     if (meta.stale) return `<div class="notice">${icon('wifiOff', 16)}<span>Couldn't refresh. Showing what was saved ${esc(UI.ago(meta.at))}.</span></div>`;
     return '';
   };

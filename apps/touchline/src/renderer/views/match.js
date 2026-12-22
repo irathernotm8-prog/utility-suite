@@ -153,6 +153,10 @@
       </div></div>`;
   }
 
+  function commentary(M) {
+    return `<div class="card commentary">${M.commentary.map((c) => `<div class="cm-row"><span class="cm-min">${esc(c.minute)}</span><span class="cm-text">${esc(c.text)}</span></div>`).join('')}</div>`;
+  }
+
   function h2h(M) {
     const h = M.h2h;
     if (!h || !h.matches.length) return UI.empty('No previous meetings', '', 'history');
@@ -172,7 +176,7 @@
 
   Views.match = {
     async render(el, params, ctx) {
-      const id = Number(params[0]);
+      const id = String(params[0]);
       let tab = params[1] || 'facts';
       let M;
       el.innerHTML = `<div class="card mhead"><div class="skel" style="height:110px"></div></div>${UI.loading(6)}`;
@@ -180,7 +184,18 @@
       catch (err) { if (ctx.alive()) el.innerHTML = UI.error(err, 'this match'); return; }
       if (!ctx.alive()) return;
 
-      const tabsFor = () => [['facts', 'Facts'], ['lineups', 'Lineups'], ['stats', 'Stats'], ['shots', 'Shot map'], ['h2h', 'Head-to-head'], ...(M.tableLeagueId ? [['table', 'Table']] : [])];
+      // each source has different depth: only show tabs with something in them
+      const tabsFor = () => {
+        const t = [['facts', 'Facts']];
+        if (M.lineups) t.push(['lineups', 'Lineups']);
+        if ((M.stats || []).length) t.push(['stats', 'Stats']);
+        if ((M.shots || []).length) t.push(['shots', 'Shot map']);
+        if ((M.commentary || []).length) t.push(['commentary', 'Commentary']);
+        if (M.h2h) t.push(['h2h', 'Head-to-head']);
+        if (M.tableLeagueId) t.push(['table', 'Table']);
+        if (!t.some(([k]) => k === tab)) tab = 'facts';
+        return t;
+      };
 
       async function body() {
         const b = UI.$('#m-body', el);
@@ -193,6 +208,7 @@
         else if (tab === 'stats') b.innerHTML = stats(M);
         else if (tab === 'shots') b.innerHTML = shots(M);
         else if (tab === 'h2h') b.innerHTML = h2h(M);
+        else if (tab === 'commentary') b.innerHTML = commentary(M);
         else if (tab === 'table') {
           b.innerHTML = UI.loading(10, 36);
           try {

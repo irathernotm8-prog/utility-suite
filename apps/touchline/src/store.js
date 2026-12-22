@@ -3,8 +3,13 @@
 const fs = require('fs');
 const path = require('path');
 
-// The competitions Football Hub covered, by FotMob id. Seasons are never stored:
-// every season comes from the competition itself, so nothing breaks at rollover.
+// The competitions Football Hub covered. Seasons are never stored: every season
+// comes from the competition itself, so nothing breaks at rollover.
+// Since 0.3 a follow's id is the ESPN one where ESPN has it ("eng.1", "e359") and
+// `alt` keeps the FotMob id, so both sources recognise it.
+const { FOTMOB_TO_ESPN } = require('./data/espn');
+const sameId = (x, id) => String(x.id) === String(id) || (x.alt != null && String(x.alt) === String(id));
+const toEspnLeague = (l) => (FOTMOB_TO_ESPN[l.id] ? { ...l, id: FOTMOB_TO_ESPN[l.id], alt: Number(l.id) } : l);
 const DEFAULT_LEAGUES = [
   [47, 'Premier League'], [87, 'LaLiga'], [55, 'Serie A'], [54, 'Bundesliga'], [53, 'Ligue 1'],
   [42, 'Champions League'], [73, 'Europa League'], [10216, 'Conference League'],
@@ -12,7 +17,7 @@ const DEFAULT_LEAGUES = [
   [71, 'Süper Lig'], [40, 'Belgian Pro League'], [64, 'Premiership'], [135, 'Super League Greece'], [252, 'HNL'],
   [230, 'Liga MX'], [268, 'Serie A Brazil'], [112, 'Liga Profesional'], [536, 'Saudi Pro League'],
   [77, 'World Cup'], [9806, 'UEFA Nations League']
-].map(([id, name]) => ({ id, name }));
+].map(([id, name]) => toEspnLeague({ id, name }));
 
 const DEFAULTS = {
   theme: 'dark',
@@ -35,6 +40,13 @@ function load(dir) {
   catch { data = structuredClone(DEFAULTS); }
   data.following = { ...structuredClone(DEFAULTS.following), ...(data.following || {}) };
   data.alerts = { ...DEFAULTS.alerts, ...(data.alerts || {}) };
+  if ((data.idsV || 0) < 3) {
+    // 0.3: competitions move to ESPN ids straight away; teams and players are
+    // matched by name in the background (main.js → migrateFollows)
+    data.following.leagues = data.following.leagues.map((l) => (/^\d+$/.test(String(l.id)) ? toEspnLeague(l) : l));
+    data.idsV = 3;
+    save();
+  }
   return data;
 }
 
@@ -61,18 +73,37 @@ function set(patch) {
 
 function toggleFollow(kind, item) {
   const list = data.following[kind] || (data.following[kind] = []);
-  const i = list.findIndex((x) => Number(x.id) === Number(item.id));
-  if (i >= 0) list.splice(i, 1); else list.push({ id: Number(item.id), name: item.name || '', extra: item.extra || null });
+  const i = list.findIndex((x) => sameId(x, item.id) || (item.alt != null && sameId(x, item.alt)));
+  if (i >= 0) list.splice(i, 1);
+  else list.push({ id: String(item.id), ...(item.alt != null ? { alt: String(item.alt) } : {}), name: item.name || '', extra: item.extra || null });
   save();
   return publicState();
 }
 
 function reorderFollow(kind, ids) {
   const list = data.following[kind] || [];
-  const byId = new Map(list.map((x) => [Number(x.id), x]));
-  data.following[kind] = ids.map((id) => byId.get(Number(id))).filter(Boolean).concat(list.filter((x) => !ids.map(Number).includes(Number(x.id))));
+  const want = ids.map(String);
+  const picked = want.map((id) => list.find((x) => sameId(x, id))).filter(Boolean);
+  data.following[kind] = [...new Set(picked)].concat(list.filter((x) => !picked.includes(x)));
   save();
   return publicState();
+}
+
+/** Give FotMob-era team/player follows their ESPN id (keeps the FotMob one as alt). */
+async function migrateFollows(findTwin) {
+  let changed = false;
+  for (const kind of ['teams', 'players']) {
+    for (const f of data.following[kind] || []) {
+      if (!/^\d+$/.test(String(f.id)) || f.noTwin) continue;
+      try {
+        const twin = await findTwin(kind === 'teams' ? 'team' : 'player', f.name, kind === 'players' ? f.extra?.team || '' : '');
+        if (twin) { f.alt = String(f.id); f.id = twin.id; } else f.noTwin = true;
+        changed = true;
+      } catch {}
+    }
+  }
+  if (changed) save();
+  return changed;
 }
 
 function publicState() {
@@ -80,4 +111,4 @@ function publicState() {
   return rest;
 }
 
-module.exports = { load, get, set, save, flush, toggleFollow, reorderFollow, publicState, DEFAULTS, DEFAULT_LEAGUES };
+module.exports = { load, get, set, save, flush, toggleFollow, reorderFollow, migrateFollows, sameId, publicState, DEFAULTS, DEFAULT_LEAGUES };

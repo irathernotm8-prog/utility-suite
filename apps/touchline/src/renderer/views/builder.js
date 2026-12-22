@@ -1,4 +1,4 @@
-// Touchline — XI Builder: pick any player from any squad (or any legend) into
+// Touchline — XI Builder: pick any player from any squad (or search) into
 // a formation, and save as many XIs as you like.
 (() => {
   const { esc } = UI;
@@ -9,7 +9,7 @@
     async render(el, _p, ctx) {
       let xi = { name: 'My XI', formation: '4-3-3', players: Array(11).fill(null) };
       let sel = 0;
-      let source = 'search';     // search | team | legends
+      let source = 'search';     // search | team
       let teamId = UI.store.following.teams[0]?.id || null;
       let pool = [];             // current picker list
       let q = '';
@@ -29,7 +29,7 @@
           <div class="card">
             <div class="card-head" style="flex-wrap:wrap;gap:8px">
               <h3 id="pick-title">Pick a player</h3>
-              ${UI.seg([['search', 'Search'], ['team', 'From a squad'], ['legends', 'Legends']], source, 'src')}
+              ${UI.seg([['search', 'Search'], ['team', 'From a squad']], source, 'src')}
             </div>
             <div style="padding:12px 14px;display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line)" id="pick-controls"></div>
             <div class="picker-list" id="pick-list"></div>
@@ -46,7 +46,7 @@
         UI.$('#xi-pitch', el).innerHTML = Charts.pitchLines(true) + pts.map(([lbl, x, y], i) => {
           const p = xi.players[i];
           return `<div class="slot ${p ? 'filled' : ''} ${i === sel ? 'sel' : ''}" style="left:${x}%;top:${y}%" data-slot="${i}">
-            <div class="disc">${p ? (p.photo ? `<img src="${p.photo.startsWith('legends/') ? esc(p.photo) : UI.src(p.photo)}" alt="" data-fb="${esc(UI.initials(p.name))}">` : esc(UI.initials(p.name))) : esc(lbl)}</div>
+            <div class="disc">${p ? (p.photo ? `<img src="${UI.src(p.photo)}" alt=""" data-fb="${esc(UI.initials(p.name))}">` : esc(UI.initials(p.name))) : esc(lbl)}</div>
             <span class="nm">${p ? esc(p.name.split(' ').slice(-1)[0]) : ''}</span></div>`;
         }).join('');
         const n = xi.players.filter(Boolean).length;
@@ -57,9 +57,8 @@
       const controls = async () => {
         const c = UI.$('#pick-controls', el);
         const pos = UI.seg([['ALL', 'All'], ['GK', 'GK'], ['DEF', 'DEF'], ['MID', 'MID'], ['FWD', 'FWD']], group, 'grp');
-        if (source === 'search') c.innerHTML = `<input class="input" id="pq" placeholder="Search any current or past player" style="flex:1" value="${esc(q)}">`;
-        else if (source === 'team') c.innerHTML = `<select class="select" id="pteam" style="flex:1">${UI.store.following.teams.map((t) => `<option value="${t.id}" ${Number(t.id) === Number(teamId) ? 'selected' : ''}>${esc(t.name)}</option>`).join('') || '<option value="">Follow a team to pick from its squad</option>'}</select><input class="input" id="pteamq" placeholder="…or search a team" style="flex:1">${pos}`;
-        else c.innerHTML = `<input class="input" id="pq" placeholder="Filter legends" style="flex:1" value="${esc(q)}">${pos}`;
+        if (source !== 'team') c.innerHTML = `<input class="input" id="pq" placeholder="Search any current or past player" style="flex:1" value="${esc(q)}">`;
+        else if (source === 'team') c.innerHTML = `<select class="select" id="pteam" style="flex:1">${UI.store.following.teams.map((t) => `<option value="${t.id}" ${String(t.id) === String(teamId) ? 'selected' : ''}>${esc(t.name)}</option>`).join('') || '<option value="">Follow a team to pick from its squad</option>'}</select><input class="input" id="pteamq" placeholder="…or search a team" style="flex:1">${pos}`;
         UI.onSeg(c, 'grp', (v) => { group = v; list(); });
         const pq = UI.$('#pq', c);
         if (pq) { pq.addEventListener('input', debounce(() => { q = pq.value.trim(); fetchPool(); }, 300)); setTimeout(() => pq.focus(), 0); }
@@ -81,18 +80,15 @@
       async function fetchPool() {
         const box = UI.$('#pick-list', el);
         if (source === 'search') {
-          if (q.length < 2) { pool = []; box.innerHTML = UI.empty('Search for anyone', 'Current players, former players and legends.', 'search'); return; }
+          if (q.length < 2) { pool = []; box.innerHTML = UI.empty('Search for anyone', 'Current and former players.', 'search'); return; }
           box.innerHTML = UI.loading(5, 40);
-          const r = await UI.api('search', q).catch(() => ({ players: [], legends: [] }));
-          pool = [...r.players.map((p) => ({ id: p.id, name: p.name, sub: p.team || (p.coach ? 'Coach' : ''), photo: p.photo })), ...(r.legends || []).map((l) => ({ legend: l.id, name: l.name, sub: 'Legend', photo: l.photo, group: l.group }))];
-        } else if (source === 'team') {
+          const r = await UI.api('search', q).catch(() => ({ players: [] }));
+          pool = r.players.map((p) => ({ id: p.id, name: p.name, sub: p.team || (p.coach ? 'Coach' : ''), photo: p.photo }));
+        } else {
           if (!teamId) { pool = []; box.innerHTML = UI.empty('No squad picked', 'Follow a team or search one above.', 'users'); return; }
           box.innerHTML = UI.loading(8, 40);
           const T = await UI.api('team', teamId).catch(() => null);
           pool = (T?.squad || []).filter((g) => g.title !== 'coach').flatMap((g) => g.members.map((m) => ({ id: m.id, name: m.name, sub: `${m.pos || ''} · ${T.short}`, photo: m.photo, group: UI.posGroup(m.pos || g.title) })));
-        } else {
-          const L = await UI.api('legends');
-          pool = L.list.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase())).map((p) => ({ legend: p.id, name: p.name, sub: `${p.nationality || ''} · Legend`, photo: p.photo, group: p.group }));
         }
         list();
       }
@@ -101,7 +97,7 @@
         const box = UI.$('#pick-list', el);
         const items = pool.filter((p) => group === 'ALL' || !p.group || p.group === group);
         if (!items.length) { if (pool.length || source !== 'search') box.innerHTML = UI.empty('Nobody here', '', 'users'); return; }
-        box.innerHTML = items.map((p, i) => `<div class="pick" data-pick="${pool.indexOf(p)}">${p.photo && p.photo.startsWith('legends/') ? `<img class="avatar sm" src="${esc(p.photo)}" alt="">` : UI.photo(p.photo, p.name, 'sm')}<div class="grow"><b>${esc(p.name)}</b><div class="muted small">${esc(p.sub || '')}</div></div>${xi.players.some((x) => x && x.name === p.name) ? `<span class="muted small">${icon('check', 15)}</span>` : ''}</div>`).join('');
+        box.innerHTML = items.map((p, i) => `<div class="pick" data-pick="${pool.indexOf(p)}">${UI.photo(p.photo, p.name, 'sm')}<div class="grow"><b>${esc(p.name)}</b><div class="muted small">${esc(p.sub || '')}</div></div>${xi.players.some((x) => x && x.name === p.name) ? `<span class="muted small">${icon('check', 15)}</span>` : ''}</div>`).join('');
       }
 
       function debounce(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; }
@@ -120,7 +116,7 @@
           const p = pool[Number(pk.dataset.pick)];
           const dup = xi.players.findIndex((x) => x && x.name === p.name);
           if (dup >= 0) xi.players[dup] = null;
-          xi.players[sel] = { id: p.id || null, legend: p.legend || null, name: p.name, photo: p.photo || null };
+          xi.players[sel] = { id: p.id || null, name: p.name, photo: p.photo || null };
           const next = xi.players.findIndex((x, i) => !x && i > sel);
           sel = next >= 0 ? next : xi.players.findIndex((x) => !x) >= 0 ? xi.players.findIndex((x) => !x) : sel;
           pitch(); list(); return;
@@ -152,7 +148,8 @@
         }
         if (v === '') return;
         const x = UI.store.xis[Number(v)];
-        xi = { name: x.name, formation: x.formation, players: [...x.players] };
+        // XIs saved before 0.3 may hold Hall of Fame picks whose photos were bundled
+        xi = { name: x.name, formation: x.formation, players: x.players.map((pl) => (pl ? { id: pl.id || null, name: pl.name, photo: pl.photo && /^https?:/.test(pl.photo) ? pl.photo : null } : null)) };
         UI.$('#xi-name', el).value = xi.name;
         UI.$$('#forms .chip', el).forEach((c) => c.classList.toggle('on', c.dataset.f === xi.formation));
         sel = 0; pitch(); list();

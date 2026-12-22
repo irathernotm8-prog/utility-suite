@@ -69,6 +69,7 @@
         <button class="tb-search" id="open-search">${icon('search', 15)}<span>Search players, teams, competitions</span><kbd>${plat === 'mac' ? '⌘K' : 'Ctrl K'}</kbd></button>
         <div class="tb-spacer"></div>
         <button class="tb-status" id="tb-status" hidden></button>
+        <button class="tb-sync" id="tb-sync" title="Use FotMob's data: opens fotmob.com so you can pass its check">${icon('sync', 15)}<span>Sync FotMob</span></button>
         <button class="tb-btn" id="tb-widget" title="Live widget (${plat === 'mac' ? '⌘⇧L' : 'Ctrl+Shift+L'})">${icon('pip', 18)}</button>
         <button class="tb-btn" id="tb-refresh" title="Refresh">${icon('refresh', 17)}</button>
         <button class="tb-btn" data-go="settings" title="Settings">${icon('settings', 18)}</button>
@@ -83,6 +84,8 @@
     window.tl.widget.state().then((s) => wb.classList.toggle('on', !!s.open));
     window.tl.widget.onChange((on) => wb.classList.toggle('on', !!on));
     $('#open-search').onclick = () => Palette.open();
+    $('#tb-sync').onclick = () => (fotmob.valid ? go('settings') : sync());
+    window.tl.fotmob.status().then(syncChrome);
     renderRail();
   }
 
@@ -90,7 +93,6 @@
     ['today', 'calendar', 'Matchday'],
     ['leagues', 'trophy', 'Competitions'],
     ['following', 'star', 'Following'],
-    ['legends', 'legend', 'Legends'],
     ['builder', 'pitch', 'XI Builder']
   ];
 
@@ -115,15 +117,44 @@
     document.title = 'Touchline';
   }
 
+  /* ---------- FotMob sync ---------- */
+  // FotMob answers only a browser that passed its check. Sync opens fotmob.com in
+  // a normal window; once you're through, FotMob data flows until the pass ends.
+  let fotmob = { valid: false };
+  let syncing = false;
+  function daysLeft(exp) { const h = (exp - Date.now()) / 3600e3; return h >= 24 ? `${Math.round(h / 24)}d` : `${Math.max(1, Math.round(h))}h`; }
+  function syncChrome(st) {
+    const was = fotmob.valid;
+    fotmob = st || { valid: false };
+    UI.fotmob = fotmob;
+    const b = $('#tb-sync');
+    if (!b) return was;
+    b.classList.toggle('on', !!fotmob.valid);
+    b.classList.toggle('busy', syncing);
+    b.innerHTML = fotmob.valid
+      ? `<span class="dot"></span><span>FotMob · ${daysLeft(fotmob.expiresAt)}</span>`
+      : `${icon('sync', 15)}<span>${syncing ? 'Waiting for FotMob…' : 'Sync FotMob'}</span>`;
+    b.title = fotmob.valid ? `Using FotMob until ${new Date(fotmob.expiresAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. Click for options.` : "Use FotMob's data: opens fotmob.com so you can pass its check";
+    return was;
+  }
+  async function sync() {
+    if (syncing) return;
+    syncing = true; syncChrome(fotmob);
+    UI.toast('Complete the check on fotmob.com, then this window closes by itself');
+    try { syncChrome(await window.tl.fotmob.sync()); } finally { syncing = false; syncChrome(fotmob); }
+    if (!fotmob.valid) UI.toast("FotMob didn't issue a pass, so Touchline stays on ESPN");
+  }
+  UI.syncFotmob = sync;
+
   /* ---------- live + connection status ---------- */
   async function pollStatus() {
     try {
       const day = await UI.api('day', null, {});
-      const ids = new Set((UI.store.following.leagues || []).map((l) => Number(l.id)));
+      const ids = UI.followIds('leagues');
       const mine = UI.myTeamIds();
-      liveCount = day.leagues.flatMap((l) => l.matches.filter((m) => m.state === 'live' && (ids.has(l.primaryId) || mine.has(m.home.id) || mine.has(m.away.id)))).length;
+      liveCount = day.leagues.flatMap((l) => l.matches.filter((m) => m.state === 'live' && (ids.has(String(l.primaryId)) || ids.has(String(l.id)) || mine.has(String(m.home.id)) || mine.has(String(m.away.id))))).length;
       const st = $('#tb-status');
-      if (day._meta?.backup || day._meta?.stale) { st.hidden = false; st.className = 'tb-status offline'; st.innerHTML = `${icon('wifiOff', 14)}Offline`; }
+      if (day._meta?.stale) { st.hidden = false; st.className = 'tb-status offline'; st.innerHTML = `${icon('wifiOff', 14)}Offline`; }
       else if (liveCount) { st.hidden = false; st.className = 'tb-status live'; st.innerHTML = `<span class="live-dot"></span>${liveCount} live now`; st.onclick = () => go('today', [UI.today(), 'live']); }
       else st.hidden = true;
       renderRail();
@@ -138,7 +169,7 @@
     if (f) {
       e.preventDefault(); e.stopPropagation();
       const [kind, id, name] = f.dataset.follow.split(':');
-      UI.store = await window.tl.store.follow(kind, { id: Number(id), name: UI.unattr(name || '') });
+      UI.store = await window.tl.store.follow(kind, { id: UI.unattr(id), name: UI.unattr(name || '') });
       const on = UI.following(kind, id);
       if (f.classList.contains('btn')) { f.classList.toggle('following', on); f.innerHTML = `${icon(on ? 'starFill' : 'star', 15)}${on ? 'Following' : 'Follow'}`; }
       else { f.classList.toggle('on', on); f.innerHTML = icon(on ? 'starFill' : 'star', 16); }
@@ -148,6 +179,7 @@
     }
     const ext = e.target.closest('[data-href]');
     if (ext) { e.preventDefault(); window.tl.app.openExternal(ext.dataset.href); return; }
+    if (e.target.closest('[data-sync]')) { sync(); return; }
     const r = e.target.closest('[data-retry]');
     if (r) { refresh(); return; }
     const g = e.target.closest('[data-go]');
@@ -180,6 +212,13 @@
     window.tl.app.onNav(({ route, id }) => go(route, id != null ? [id] : []));
     window.tl.app.onMenu((m) => { if (m === 'search') Palette.open(); if (m === 'back') back(); if (m === 'forward') forward(); if (m === 'refresh') refresh(); });
     UI.applyTheme = applyTheme;
+    window.tl.data.leagueLogos().then((r) => { if (r?.ok) { UI.espnLogos = r.data; renderRail(); } });
+    window.tl.fotmob.onChange((st) => {
+      const was = syncChrome(st);
+      if (st.valid && !was) { UI.toast('Synced with FotMob'); refresh(); pollStatus(); }
+      else if (!st.valid && was) { UI.toast(st.rejected ? 'FotMob asked for its check again, so Touchline is back on ESPN' : 'FotMob pass ended, so Touchline is back on ESPN'); refresh(); }
+    });
+    window.tl.widget.onFollows?.((s) => { UI.store = s; renderRail(); });
     shell();
     const start = UI.store.startPage && Views[UI.store.startPage] ? UI.store.startPage : 'today';
     go(start);

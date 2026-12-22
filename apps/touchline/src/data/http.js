@@ -24,8 +24,15 @@ async function pace(host) {
 }
 
 class HttpError extends Error {
-  constructor(msg, status) { super(msg); this.status = status; }
+  constructor(msg, status, code) { super(msg); this.status = status; if (code) this.code = code; }
 }
+
+// FotMob's API only answers a session that passed its browser check (see
+// fotmob-pass.js). main.js plugs that session in here; without it FotMob API
+// calls stop before the network with code NEEDS_SYNC and the app uses ESPN.
+let fotmob = { valid: () => false, fetch: null, rejected: () => {} };
+function useFotmobSession(s) { fotmob = { ...fotmob, ...s }; }
+const needsSync = (msg = 'Sync with FotMob to use FotMob data') => new HttpError(msg, 403, 'NEEDS_SYNC');
 
 async function getBuffer(url, { headers = {}, timeout = 20000, retries = 2 } = {}) {
   if (/wikidata\.org/.test(url)) retries = Math.max(retries, 3);
@@ -33,11 +40,14 @@ async function getBuffer(url, { headers = {}, timeout = 20000, retries = 2 } = {
   let lastErr;
   let reauthed = false;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    const viaPass = auth.isApi(url);
+    if (viaPass && (!fotmob.valid() || !fotmob.fetch)) throw needsSync();
     await pace(host);
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), timeout);
     try {
-      const res = await doFetch(url, { signal: ctl.signal, headers: { 'user-agent': UA, accept: 'application/json, text/plain, */*', 'accept-language': 'en-US,en;q=0.9', ...headers, ...auth.headersFor(url) } });
+      const go = viaPass ? fotmob.fetch : doFetch;
+      const res = await go(url, { signal: ctl.signal, headers: { 'user-agent': UA, accept: 'application/json, text/plain, */*', 'accept-language': 'en-US,en;q=0.9', ...headers, ...auth.headersFor(url) } });
       if (res.status === 401 && auth.isApi(url)) {
         // FotMob refused the signature: fix the keys or clock and try once more
         if (!reauthed && await auth.onRejected(res)) { reauthed = true; attempt--; continue; }
@@ -45,7 +55,8 @@ async function getBuffer(url, { headers = {}, timeout = 20000, retries = 2 } = {
       }
       if (res.status === 403 && auth.isApi(url)) {
         const body = await res.json().catch(() => null);
-        throw new HttpError(body?.code && /TURNSTILE/.test(body.code) ? 'FotMob is asking for a browser check' : 'HTTP 403', 403);
+        if (body?.code && /TURNSTILE/.test(body.code)) { fotmob.rejected(); throw needsSync('FotMob asked for its check again: sync to keep using FotMob'); }
+        throw new HttpError('HTTP 403', 403);
       }
       if (res.status === 404) throw new HttpError('Not found', 404);
       if (res.status === 429 || res.status === 503) {
@@ -73,4 +84,4 @@ async function getJson(url, opts) {
   catch { throw new HttpError(`Expected JSON from ${new URL(url).host}, got "${text.slice(0, 60)}"`, 0); }
 }
 
-module.exports = { getJson, getBuffer, HttpError, UA };
+module.exports = { getJson, getBuffer, HttpError, UA, useFotmobSession };

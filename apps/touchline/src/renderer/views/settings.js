@@ -27,10 +27,9 @@
         </div>
         <h2 style="margin:22px 0 10px">Where the data comes from</h2>
         <div class="card" style="margin-bottom:16px">
-          <div class="set-row"><div class="grow"><b>FotMob</b><small>Scores, tables, fixtures, lineups, stats, shot maps, squads, careers and every season back to each competition's first. Unofficial and free; Touchline asks politely and caches what it gets.</small></div><span class="chip" id="fm-status">Checking…</span></div>
-          <div class="set-row"><div class="grow"><b>ESPN</b><small>Backup for scores and tables if FotMob is unreachable.</small></div><span class="chip">Backup</span></div>
-          <div class="set-row"><div class="grow"><b>Wikidata</b><small>Historical club and international careers with appearances and goals, for players FotMob covers only partly.</small></div><span class="chip">History</span></div>
-          <div class="set-row"><div class="grow"><b>Football Hub</b><small>The Hall of Fame and its legend photos come from your Football Hub site.</small></div><span class="chip">Bundled</span></div>
+          <div class="set-row"><div class="grow"><b>ESPN</b><small>The main source: scores and live events, lineups, match stats and commentary, tables and every past season's table, fixtures, squads, player careers and top scorers. Free and public.</small></div><span class="chip">Main source</span></div>
+          <div class="set-row" id="fm-row"><div class="grow"><b>FotMob</b><small id="fm-text">Deeper data on top: shot maps with xG, player ratings, momentum, head-to-head and trophy cabinets. FotMob only answers a browser that has passed its check, so Sync opens fotmob.com in a normal window for you to pass it once. The pass lasts up to a week; Touchline then goes back to ESPN until you sync again.</small></div><span class="row" style="gap:8px;flex-shrink:0" id="fm-actions"></span></div>
+          <div class="set-row"><div class="grow"><b>Wikidata</b><small>Historical club and international careers with appearances and goals, for players the other sources cover only partly.</small></div><span class="chip">History</span></div>
         </div>
         <p class="muted small">Touchline ${esc(UI.info.version)} · times shown in ${esc(UI.info.tz)}</p>`;
 
@@ -51,10 +50,19 @@
         UI.$('#cache-size', el).textContent = `${(c.bytes / 1048576).toFixed(1)} MB saved (${c.data.files.toLocaleString()} pages, ${c.images.files.toLocaleString()} images). Finished matches and past seasons are kept for weeks; live data refreshes every 20–30 seconds.`;
       };
       size();
-      const st = await window.tl.data.status();
-      const chip = UI.$('#fm-status', el);
-      if (chip) chip.textContent = st.fotmob === 'ok' ? `Connected · ${UI.ago(st.lastOk)}` : st.fotmob === 'down' ? (/refused|browser check/i.test(st.lastError || '') ? 'Refused by FotMob · using backup' : 'Unreachable') : 'Not used yet';
-      if (chip && st.lastError && st.fotmob === 'down') chip.title = st.lastError;
+      const fmRow = async () => {
+        const st = await window.tl.fotmob.status();
+        if (!ctx.alive()) return;
+        const box = UI.$('#fm-actions', el);
+        const until = st.valid ? new Date(st.expiresAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+        box.innerHTML = st.valid
+          ? `<span class="chip on">Synced · until ${esc(until)}</span><button class="btn" data-sync>${icon('sync', 15)}Sync again</button><button class="btn" id="fm-off">Disconnect</button>`
+          : `<span class="chip">${st.rejected ? 'FotMob asked again' : 'Not synced'}</span><button class="btn primary" data-sync>${icon('sync', 15)}Sync with FotMob</button>`;
+        const off = UI.$('#fm-off', box);
+        if (off) off.onclick = async () => { await window.tl.fotmob.disconnect(); UI.toast('Disconnected from FotMob · using ESPN'); fmRow(); };
+      };
+      fmRow();
+      ctx.onCleanup(window.tl.fotmob.onChange(() => fmRow()));
     }
   };
 })();

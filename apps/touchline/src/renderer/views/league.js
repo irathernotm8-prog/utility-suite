@@ -49,7 +49,7 @@
       const [a, ...rest] = s.top;
       const pic = kind === 'players' ? UI.photo(a.photo, a.name) : UI.crest(UI.teamLogo(a.id), a.name, 'md');
       return `<div class="card leader-card" data-leaders="${kind}:${i}">
-        <h3><span>${esc(s.title)}</span>${s.url ? `<span class="muted small" style="font-weight:500;display:inline-flex;align-items:center;gap:2px">See all ${icon('chevronRight', 12)}</span>` : ''}</h3>
+        <h3><span>${esc(s.title)}</span>${s.url || (s.all && s.all.length > 3) ? `<span class="muted small" style="font-weight:500;display:inline-flex;align-items:center;gap:2px">See all ${icon('chevronRight', 12)}</span>` : ''}</h3>
         <div class="top">${pic}<div class="grow"><b style="font:600 14px var(--ui);color:var(--ink)" class="ellipsis">${esc(a.name)}</b><div class="muted small ellipsis">${esc(a.team || '')}</div></div><b>${esc(a.value)}</b></div>
         ${rest.map((p) => `<div class="rest"><span class="muted">${p.rank}</span><span class="ellipsis">${esc(p.name)}</span><b>${esc(p.value)}</b></div>`).join('')}
       </div>`;
@@ -77,7 +77,7 @@
 
   Views.league = {
     async render(el, params, ctx) {
-      const id = Number(params[0]);
+      const id = String(params[0]);
       let season = params[1] || '';
       let tab = params[2] || '';
       let tableView = 'all';
@@ -98,7 +98,7 @@
         if (L.fixtures.length) t.push(['matches', 'Matches']);
         if (L.bracket && L.bracket.length) t.push(['knockout', 'Knockout']);
         if (L.leaders.players.length || L.leaders.teams.length) t.push(['stats', 'Stats']);
-        if (L.honours.length) t.push(['history', 'Roll of honour']);
+        if (L.honours.length || L.honoursLazy) t.push(['history', 'Roll of honour']);
         return t;
       };
 
@@ -161,7 +161,14 @@
           b.innerHTML = `<div class="row" style="margin-bottom:14px">${UI.seg([['players', 'Players'], ['teams', 'Teams']], leaderKind, 'lk')}</div>${leadersHtml(L.leaders[leaderKind], leaderKind)}`;
           UI.onSeg(b, 'lk', (v) => { leaderKind = v; body(); });
         } else if (tab === 'history') {
-          b.innerHTML = honoursHtml(L.honours);
+          if (!L.honours.length && L.honoursLazy) {
+            // ESPN: built from each past season's final table, fetched the first time it's opened
+            b.innerHTML = `<p class="muted small" style="margin:0 0 12px">Collecting past seasons' final tables…</p>${UI.loading(8, 36)}`;
+            UI.api('honours', L.id).then((r) => { L.honours = r.honours; L.honoursLazy = false; if (ctx.alive() && tab === 'history') body(); })
+              .catch((err) => { if (ctx.alive() && tab === 'history') b.innerHTML = UI.error(err, 'the roll of honour'); });
+            return;
+          }
+          b.innerHTML = L.honours.length ? honoursHtml(L.honours) : UI.empty('No past winners recorded', '', 'trophy');
         }
       }
 
@@ -193,10 +200,10 @@
         if (!c) return;
         const [kind, i] = c.dataset.leaders.split(':');
         const s = L.leaders[kind][Number(i)];
-        if (!s?.url) return;
+        if (!s?.url && !s?.all) return;
         const sh = UI.sheet(`${L.name} · ${s.title}`, UI.loading(8, 40));
         try {
-          const { list } = await UI.api('leaders', s.url);
+          const { list } = s.all ? { list: s.all } : await UI.api('leaders', s.url);
           sh.el.innerHTML = `<table class="tbl"><thead><tr><th class="l" style="padding-left:18px">#</th><th class="l">${kind === 'players' ? 'Player' : 'Team'}</th>${kind === 'players' ? '<th>Apps</th><th>Mins</th>' : ''}<th style="padding-right:18px">${esc(s.title)}</th></tr></thead><tbody>
             ${list.slice(0, 200).map((p) => `<tr data-go="${kind === 'players' ? 'player' : 'team'}:${p.id}"><td class="pos l" style="padding-left:18px">${p.rank}</td>
               <td class="l"><div class="team-cell">${kind === 'players' ? UI.photo(p.photo, p.name, 'sm') : UI.crest(UI.teamLogo(p.id), p.name)}<span><b>${esc(p.name)}</b>${kind === 'players' ? `<span class="muted small"> · ${esc(p.team)}</span>` : ''}</span></div></td>

@@ -32,7 +32,7 @@
           ${!q ? `<section class="section" style="margin-top:4px">
             <div class="section-head"><h2>Following</h2><span class="muted small">Use the arrows to set the order they appear in Matchday</span></div>
             ${followed.length ? `<div class="card follow-list">${followed.map((f, i) => {
-              const l = byId.get(Number(f.id)) || { id: f.id, name: f.name, country: '' };
+              const l = byId.get(f.id) || byId.get(f.alt != null ? (/^\d+$/.test(f.alt) ? Number(f.alt) : f.alt) : undefined) || byId.get(Number(f.id)) || { id: f.id, name: f.name, country: '' };
               return `<div class="set-row" style="padding:8px 14px">
                 ${UI.crest(l.logo || UI.leagueLogo(l.id), l.name)}
                 <div class="grow" style="cursor:pointer" data-go="league:${l.id}"><b>${esc(l.name || f.name)}</b><small>${esc(l.country || '')}</small></div>
